@@ -1,0 +1,141 @@
+"""Detailed download queue for tasks submitted to the downloader."""
+from pathlib import Path
+
+from qt_collection import TasksPage, STAGES, button, duration, fraction, label, location, open_path, size
+from qt_progress import TransferMeter
+
+
+class TransferPage(TasksPage):
+    def __init__(self, shell, workflow, show_logs):
+        super().__init__(shell, workflow, transfer=True)
+        self.setObjectName('queuePage')
+        summary = self.section()
+        self.transfer_title = label('下载队列为空', 'section')
+        self.transfer_detail = label('开始下载后，这里会显示传输进度。')
+        self.transfer_counts = label()
+        self.progress = TransferMeter(shell)
+        self.progress.setTextVisible(True)
+        self.progress.setObjectName('transferProgress')
+        self.segments = label()
+        for widget in (self.transfer_title, self.transfer_counts, self.transfer_detail, self.progress, self.segments):
+            summary.addWidget(widget)
+        self.pause = button('暂停', workflow.request_pause)
+        self.stop = button('取消批次', workflow.request_stop, 'danger')
+        self.actions_row(summary, self.pause, self.stop, button('日志', show_logs))
+        listing = self.section()
+        listing.addWidget(self.empty)
+        listing.addWidget(self.table)
+        self.remove_button = button('移除所选', lambda: workflow.remove_downloads(self.keys()))
+        self.open_button = button('打开文件', self.open_file)
+        self.locate_button = button('打开目录', self.open_directory)
+        self.retry_button = button('重试下载', self.retry_download, 'primary')
+        self.redownload_button = button('重新下载', self.redownload)
+        self.actions_row(listing, button('全选', self.table.selectAll), self.remove_button)
+        self.actions_row(listing, self.open_button, self.locate_button, self.retry_button, self.redownload_button)
+        self.result = label()
+        listing.addWidget(self.result)
+        self.layout_root.addStretch(1)
+        self.resize_controls()
+
+    def matching_rows(self):
+        return iter(self.records)
+
+    @property
+    def records(self):
+        return self.workflow.downloads
+
+    def selected_record(self):
+        keys = self.keys()
+        return self.records.get(keys[0], {}) if keys else {}
+
+    def open_file(self):
+        files, _ = location(self.selected_record())
+        if files:
+            open_path(self.shell, files[0])
+
+    def open_directory(self):
+        _, directory = location(self.selected_record())
+        if directory:
+            open_path(self.shell, directory)
+
+    def redownload(self):
+        self.workflow.start_download(self.keys()[:1], force=True)
+
+    def retry_download(self):
+        if keys := self.keys():
+            self.workflow.retry_download(keys[0])
+
+    def update_transfer(self):
+        workflow = self.workflow
+        counts = workflow.download_counts()
+        current_download = workflow.current_download or {}
+        current = current_download.get('progress', {})
+        state = current_download.get('state')
+        stage = current.get('stage')
+        downloading = state == 'download_active' and stage == 'downloading' and not workflow.stop.is_set()
+        active_transfer = state in ('download_active', 'download_waiting')
+        self.progress.setVisible(active_transfer or state == 'paused')
+        progress = fraction(current.get('downloaded'), current.get('total'))
+        if downloading and progress is not None:
+            self.progress.set_progress(progress)
+        elif active_transfer:
+            self.progress.set_progress(None, busy=True)
+        else:
+            self.progress.set_progress(progress, tone='warning' if state == 'paused' else '')
+        if current_download:
+            self.transfer_title.setText(self.title_for(current_download))
+        else:
+            self.transfer_title.setText('本次下载记录' if self.records else '下载队列为空')
+        self.transfer_title.setToolTip(self.transfer_title.text())
+        stats = (('waiting', '等待'), ('active', '处理中'), ('paused', '暂停'),
+                 ('failed', '失败'), ('completed', '完成'), ('cancelled', '取消'))
+        parts = [f'{label} {counts[key]}' for key, label in stats if counts[key]]
+        self.transfer_counts.setText(f'共 {len(self.records)} 项' + (' · ' + ' · '.join(parts) if parts else ''))
+        self.transfer_counts.setVisible(bool(self.records))
+        detail = [current_download['status']] if current_download else []
+        if active_transfer and workflow.stop.is_set():
+            detail = ['正在暂停' if workflow.pause.is_set() else '正在取消']
+        elif state == 'download_active':
+            detail[0] = STAGES.get(stage, detail[0])
+        if active_transfer and current.get('index') and current.get('count'):
+            detail.append(f"本批次 {current['index']} / {current['count']}")
+        if downloading:
+            detail.append(size(current.get('downloaded')) + ' / ' + size(current.get('total')))
+            if current.get('speed') is not None:
+                detail.append(size(current['speed']) + '/s')
+            if current.get('eta') is not None:
+                detail.append('剩余 ' + duration(current['eta']))
+        if active_transfer and current.get('detail'):
+            detail.append(str(current['detail']))
+        self.transfer_detail.setText(' · '.join(detail) or (
+            '选中任务可查看详情。' if self.records else '提交视频下载后，这里会显示传输进度。'))
+        parts = (current.get('collector_segments') or []) if downloading else []
+        parts = [fraction(part.get('downloaded'), part.get('total')) for part in parts]
+        self.segments.setVisible(bool(parts))
+        self.segments.setText('HTTP 分段  ' + ' · '.join(f'{part}%' if part is not None else '—' for part in parts))
+        self.pause.setText('继续下载' if workflow.paused_jobs and not workflow.running else '暂停')
+        self.enable(self.pause, '' if workflow.can_pause else '当前没有可暂停或继续的下载。')
+        self.enable(self.stop, '' if workflow.can_stop_download else '当前没有可取消的下载批次。')
+
+    def update_selection(self):
+        if not hasattr(self, 'pause'):
+            return
+        self.update_transfer()
+        keys = self.keys()
+        selected = keys[0] if len(keys) == 1 else None
+        self.enable(self.remove_button, self.removable(keys))
+        record = self.selected_record()
+        files, directory = location(record)
+        self.enable(self.open_button, '' if files else '没有可打开的已下载视频。')
+        self.enable(self.locate_button, '' if directory and Path(directory).is_dir() else '文件目录尚不可用。')
+        self.enable(self.retry_button, self.workflow.retry_download_reason(selected))
+        self.enable(self.redownload_button, self.workflow.download_disabled_reason([selected] if selected else [], selection=True))
+        result = record.get('download_result') or {}
+        parts = (result.get('error'), result.get('hint'), directory or record.get('target_root'))
+        self.result.setText('\n'.join(dict.fromkeys(str(part) for part in parts if part)))
+        self.result.setVisible(bool(self.result.text()))
+
+    def menu_commands(self):
+        return [(widget.text(), widget.click, '' if widget.isEnabled() else widget.toolTip())
+                for widget in (self.pause, self.stop, self.open_button, self.locate_button,
+                               self.retry_button, self.redownload_button, self.remove_button)]

@@ -1,0 +1,18 @@
+Qt Open Source runtime
+
+This VideoCollector build ships unmodified Qt 6.8.3, PySide6 Essentials
+6.8.3 and Shiboken6 6.8.3 runtime libraries under the GNU Lesser General
+Public License version 3. Copyright (C) The Qt Company Ltd. and contributors.
+See the accompanying Qt-LGPL-3.0-only.txt and Qt-GPL-3.0-only.txt.
+
+Corresponding upstream sources and build instructions
+Qt https://download.qt.io/archive/qt/6.8/6.8.3/
+Qt for Python and Shiboken https://github.com/pyside/pyside-setup/tree/v6.8.3
+Qt for Python build instructions https://doc.qt.io/qtforpython-6.8/building_from_source/index.html
+Qt third-party notices https://doc.qt.io/qt-6.8/licenses-used-in-qt.html
+
+The Qt DLLs, Python extension modules and platform plug-ins are separate files
+under _internal. They can be replaced with compatible builds. Back up the
+original runtime before replacing it. The stated VideoCollector terms do not
+restrict modifying the Qt libraries or reverse engineering to debug changes
+to those libraries, as allowed by the applicable Qt license.

@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
+from cover_cache import CoverCache
 from gui import App
 from settings_ui import SiteSettings
 from site_config import default_config
@@ -24,8 +25,20 @@ def destroy_root(root):
 
 def make_test_app(root):
     # 布局验证不读取程序旁的私人 Cookie 或代理设置。
-    with patch('gui.load_config', return_value=default_config()), patch('gui.DesktopNotifier'):
-        return App(root)
+    temporary = tempfile.TemporaryDirectory(prefix='video-collector-preview-ui-')
+    try:
+        with patch('gui.load_config', return_value=default_config()), patch('gui.DesktopNotifier'):
+            app = App(root, cover_cache=CoverCache(Path(temporary.name)))
+    except BaseException:
+        temporary.cleanup()
+        raise
+
+    def discard_cache(event):
+        if event.widget is root:
+            temporary.cleanup()
+
+    root.bind('<Destroy>', discard_cache, add='+')
+    return app
 
 
 def assert_fully_visible(test, widget):
@@ -48,6 +61,9 @@ def assert_fully_visible(test, widget):
 
 class GuiTests(unittest.TestCase):
     def setUp(self):
+        save = patch('gui.save_config')
+        save.start()
+        self.addCleanup(save.stop)
         self.root = tk.Tk()
         self.root.withdraw()
         self.app = make_test_app(self.root)
@@ -82,6 +98,14 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(app.percent.get(), '72%')
         self.assertEqual(app.progress['value'], 72)
         app.show_progress({'stage': 'processing', 'index': 1, 'count': 1})
+        app.show_progress({'stage': 'verifying', 'index': 1, 'count': 1})
+        self.assertIn('正在校验视频', app.progress_title.get())
+        self.assertIn('检查音画完整性', app.progress_detail.get())
+        app.pause.set()
+        before = app.progress_title.get()
+        app.show_progress({'stage': 'verifying', 'index': 1, 'count': 1})
+        self.assertEqual(app.progress_title.get(), before)
+        app.pause.clear()
         self.assertEqual(str(app.progress['mode']), 'indeterminate')
         app.show_progress({'stage': 'downloaded', 'index': 1, 'count': 1})
         self.assertEqual(str(app.progress['mode']), 'determinate')
@@ -90,6 +114,64 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(app.percent.get(), '100%')
         self.assertIn('跳过', app.progress_title.get())
         self.assertIn('未重复下载', app.progress_detail.get())
+
+    def test_segment_bar_tracks_real_event_and_clears_on_transitions(self):
+        app = self.app
+        self.root.deiconify()
+        self.root.geometry('1100x700')
+        event = {'stage': 'downloading', 'index': 1, 'count': 1, 'downloaded': 50, 'total': 200,
+                 'speed': 1024, 'eta': 5, 'filename': 'video.mp4',
+                 'collector_transfer_mode': 'segmented', 'collector_segments': [
+                     {'downloaded': 0, 'total': 100}, {'downloaded': 50, 'total': 100}]}
+        app.show_progress(event)
+        self.root.update()
+        self.assertEqual(app.segment_detail.get(), '分段进度 · 2 段')
+        self.assertEqual(app.segment_values, [(0, 100), (50, 100)])
+        self.assertTrue(app.segment_row.winfo_ismapped())
+        self.assertEqual(len(app.segment_canvas.find_withtag('segment-track')), 2)
+        self.assertEqual(len(app.segment_canvas.find_withtag('segment-fill')), 1)
+        fill = app.segment_canvas.find_withtag('segment-fill')[0]
+        left, _, right, _ = app.segment_canvas.coords(fill)
+        self.assertAlmostEqual(right - left, app.segment_canvas.winfo_width() / 4 - 1, delta=2)
+        original = app.segment_canvas.itemcget(fill, 'fill')
+        app.theme_button.invoke()
+        self.root.update()
+        fill = app.segment_canvas.find_withtag('segment-fill')[0]
+        self.assertNotEqual(app.segment_canvas.itemcget(fill, 'fill'), original)
+        self.assertEqual(app.segment_canvas.itemcget(fill, 'fill'), app.palette['blue'])
+
+        # 文件切换和回退都只显示新事件，不沿用上一文件的分段。
+        app.show_progress({**event, 'filename': 'audio.m4a', 'collector_transfer_mode': 'checking',
+                           'collector_segments': []})
+        self.assertFalse(app.segment_row.winfo_ismapped())
+        app.show_progress({**event, 'filename': 'audio.m4a', 'collector_transfer_mode': 'ordinary',
+                           'collector_segments': []})
+        self.assertEqual(app.segment_detail.get(), '常规下载 · 未启用并发分段')
+        self.assertEqual(app.segment_values, [])
+        for stage in ('extracting', 'processing', 'verifying', 'failed'):
+            app.show_progress(event)
+            app.show_progress({'stage': stage, 'index': 1, 'count': 1})
+            self.assertEqual(app.segment_values, [], stage)
+            self.assertEqual(app.segment_detail.get(), '', stage)
+
+        app.show_progress(event)
+        app.running, app.task_kind = True, 'download'
+        app.request_pause()
+        self.assertEqual(app.segment_values, [])
+        self.assertEqual(app.segment_detail.get(), '')
+
+    def test_sixteen_segments_and_resumed_bytes(self):
+        app = self.app
+        app.show_progress({'stage': 'downloading', 'index': 1, 'count': 1,
+                           'downloaded': 400, 'total': 1600,
+                           'collector_transfer_mode': 'segmented',
+                           'collector_segments': [{'downloaded': i * 5, 'total': 100} for i in range(16)]})
+        self.assertEqual(app.segment_detail.get(), '分段进度 · 16 段')
+        self.assertEqual(app.segment_values[7], (35, 100))
+        app.show_progress({'stage': 'downloading', 'index': 1, 'count': 1,
+                           'collector_transfer_mode': 'segmented', 'collector_segments': [{'downloaded': 1, 'total': 0}]})
+        self.assertEqual(app.segment_values, [])
+        app.show_progress({'stage': 'failed', 'index': 1, 'count': 1})
 
     def test_output_folder_button_updates_download_path_and_cancel_preserves_it(self):
         app = self.app
@@ -198,8 +280,11 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(load_config(self.path)['theme'], 'dark')
         dialog = SiteSettings(app, self.directory)
         dialog.vars['youtube']['proxy'].set('http://127.0.0.1:9090')
+        dialog.segment_workers.set('8')
         dialog.save_button.invoke()
         saved = load_config(self.path)
+        self.assertEqual(saved['segment_workers'], 8)
+        self.assertEqual(app.settings().segment_workers, 8)
         self.assertEqual(saved['theme'], 'dark')
         self.assertEqual(saved['update_proxy'], self.config['update_proxy'])
         for site, profile in self.config['sites'].items():
@@ -210,6 +295,7 @@ class ThemeTests(unittest.TestCase):
         self.root = tk.Tk()
         self.root.withdraw()
         reopened = App(self.root)
+        self.assertEqual(reopened.settings().segment_workers, 8)
         self.assertEqual(reopened.theme_mode, 'dark')
         self.assert_theme_colors(reopened)
         self.assertEqual(reopened.config, saved)
@@ -268,8 +354,8 @@ class NotificationTests(unittest.TestCase):
         app = self.app
         jobs = self.jobs(3)
         app.begin('测试下载')
-        with patch('gui.collect', side_effect=[{'counts': {'downloaded': 1}},
-                                               {'counts': {'skipped_archive': 1}}, OSError('测试下载失败')]):
+        with patch('gui.run_download', side_effect=[{'counts': {'downloaded': 1}, 'items': [{'status': 'downloaded'}]},
+                    {'counts': {'skipped_archive': 1}, 'items': [{'status': 'skipped_archive'}]}, OSError('测试下载失败')]):
             app.download_worker(jobs, replace(app.settings(), interval=0))
         events = self.drain_events()
         batches = [value for kind, value in events if kind == 'batch_done']
@@ -384,6 +470,7 @@ class LayoutTests(unittest.TestCase):
                     app.title_label.configure(text='这是用于检查长标题和缩放后布局的视频标题' * 3)
                     app.progress_title.set('正在处理第 12 / 20 个视频 · 合并完成后保存为 MP4')
                     app.progress_detail.set('当前文件下载进度 72% · 速度 12.5 MB/s · 剩余时间 00:19 · 视频和音频分别下载后自动合并。')
+                    app.show_segments('segmented', [{'downloaded': i, 'total': 16} for i in range(16)])
                     for geometry in ('960x600', '1180x700', '1440x760'):
                         with self.subTest(geometry=geometry):
                             root.geometry(geometry)
@@ -391,7 +478,8 @@ class LayoutTests(unittest.TestCase):
                             for button in (app.log_button, app.stop_button, app.download_button, app.all_button,
                                            app.preview_button, app.import_button, app.update_button,
                                            app.settings_button, app.theme_button, app.open_button, app.quality_combo,
-                                           app.output_entry, app.output_button, app.notify_toggle, *app.mode_buttons):
+                                           app.output_entry, app.output_button, app.notify_toggle, app.segment_canvas,
+                                           *app.mode_buttons):
                                 assert_fully_visible(self, button)
                             line_height = tkfont.Font(root=root, font=app.links.cget('font')).metrics('linespace')
                             self.assertGreaterEqual(app.links.winfo_height(), line_height + 2 * int(app.links.cget('pady')))

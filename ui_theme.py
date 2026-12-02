@@ -4,26 +4,26 @@ from tkinter import ttk
 
 FONT = 'Microsoft YaHei UI'
 # 旧常量代表亮色；切换时不修改模块全局变量。
-BG = '#F3F5F9'
+BG = '#F2F5FA'
 CARD = '#FFFFFF'
 INK = '#17243B'
-MUTED = '#738198'
-BLUE = '#316CF4'
-NAVY = '#14243D'
-BORDER = '#E2E8F1'
-SOFT = '#EFF4FD'
+MUTED = '#596C84'
+BLUE = '#2F67E8'
+NAVY = '#142640'
+BORDER = '#DCE4EF'
+SOFT = '#EAF1FF'
 GREEN = '#16846B'
 RED = '#C55261'
 
 LIGHT = {
     'bg': BG, 'card': CARD, 'ink': INK, 'muted': MUTED, 'blue': BLUE,
     'navy': NAVY, 'border': BORDER, 'soft': SOFT, 'green': GREEN, 'red': RED,
-    'input': '#F8FAFD', 'input_hint': '#9AA8BB',
+    'input': '#F8FAFD', 'input_hint': '#687B93',
     'selection': '#E9F0FF', 'selection_ink': '#2457BB',
     'header_ink': '#FFFFFF', 'header_muted': '#A5B6CE',
     'cover': '#14243D', 'cover_text': '#92A9CA', 'cover_circle': '#1E3658',
     'cover_outline': '#355375', 'cover_play': '#B3CBEB', 'cover_line': '#294463',
-    'log_bg': '#101E33', 'log_fg': '#C2CEE0', 'log_selection': '#334E75',
+    'log_bg': '#F8FAFD', 'log_fg': INK, 'log_selection': '#DBE7FC',
     'button': '#EBF0F7', 'button_disabled': '#F0F3F8',
     'button_pressed': '#DCE5F3', 'button_hover': '#E0E8F5',
     'disabled_ink': '#9BA8BB', 'ghost_disabled_ink': '#A8B3C4',
@@ -38,32 +38,32 @@ LIGHT = {
     'progress_trough': '#EAF0FA', 'scrollbar': '#DCE4F0',
     'scrollbar_hover': '#B9C9E2', 'scrollbar_pressed': '#A8BDDB',
     'tab': '#EFF3F9', 'tab_hover': '#E4ECFA', 'settings_tab': '#E9EEF7',
-    'settings_header_muted': '#BDCCE0',
+    'settings_header_muted': '#BDCCE0', 'warning': '#926200',
 }
 DARK = {
-    'bg': '#111B2B', 'card': '#1B2A40', 'ink': '#E3EAF6', 'muted': '#9BAAC0',
-    'blue': '#8DB1FF', 'navy': '#0D1726', 'border': '#34455F', 'soft': '#263B59',
-    'green': '#60C5A6', 'red': '#EF94A0', 'input': '#142338', 'input_hint': '#8B9BB3',
-    'selection': '#304E7C', 'selection_ink': '#E6EEFF',
+    'bg': '#101722', 'card': '#182230', 'ink': '#E9EEF5', 'muted': '#A8B5C7',
+    'blue': '#86B5F9', 'navy': '#101926', 'border': '#2C394A', 'soft': '#22344C',
+    'green': '#72C9AC', 'red': '#F09BA5', 'input': '#121C29', 'input_hint': '#93A2B7',
+    'selection': '#263D59', 'selection_ink': '#E6EEFF',
     'header_ink': '#FFFFFF', 'header_muted': '#9AAFCB',
-    'cover': '#142338', 'cover_text': '#9BAFCC', 'cover_circle': '#263E5E',
-    'cover_outline': '#466589', 'cover_play': '#D0E0F8', 'cover_line': '#344F70',
-    'log_bg': '#0D1726', 'log_fg': '#CCD7E7', 'log_selection': '#37547E',
-    'button': '#2C3D57', 'button_disabled': '#233148',
-    'button_pressed': '#3B5274', 'button_hover': '#354B6A',
+    'cover': '#121C29', 'cover_text': '#9BAFCC', 'cover_circle': '#23354C',
+    'cover_outline': '#3B526F', 'cover_play': '#C4D5EE', 'cover_line': '#2C405B',
+    'log_bg': '#121A26', 'log_fg': '#CCD7E7', 'log_selection': '#304761',
+    'button': '#253348', 'button_disabled': '#202B3B',
+    'button_pressed': '#31435B', 'button_hover': '#2C3D53',
     'disabled_ink': '#7788A2', 'ghost_disabled_ink': '#7788A2',
-    'accent': '#386ACF', 'accent_disabled': '#253C61', 'accent_pressed': '#2D58B2',
-    'accent_hover': '#4278DF', 'accent_disabled_ink': '#829DCB',
+    'accent': '#3266B8', 'accent_disabled': '#253B59', 'accent_pressed': '#28549A',
+    'accent_hover': '#3C74CC', 'accent_disabled_ink': '#829DCB',
     'header_button': '#23364F', 'header_button_hover': '#304B6C',
     'header_button_pressed': '#1B2E48', 'header_button_disabled': '#1C2C41',
     'header_button_ink': '#E2ECFA', 'header_disabled_ink': '#7F92AE',
     'danger': '#442D41', 'danger_hover': '#573447', 'danger_pressed': '#65394C',
     'danger_disabled_ink': '#7788A2', 'combo_button': '#2B3E5B',
-    'tree_heading': '#24344D', 'tree_heading_hover': '#304663',
-    'progress_trough': '#2B3B54', 'scrollbar': '#40536F',
+    'tree_heading': '#1D2B3C', 'tree_heading_hover': '#283A50',
+    'progress_trough': '#29384C', 'scrollbar': '#3A4A60',
     'scrollbar_hover': '#566E90', 'scrollbar_pressed': '#6B86AC',
-    'tab': '#26374F', 'tab_hover': '#344B6D', 'settings_tab': '#26374F',
-    'settings_header_muted': '#AABDD6',
+    'tab': '#202E41', 'tab_hover': '#2C405A', 'settings_tab': '#202E41',
+    'settings_header_muted': '#AABDD6', 'warning': '#E2BD77',
 }
 
 
@@ -133,20 +133,32 @@ def apply_theme(root, mode='light'):
     style.configure('Hero.TLabel', background=p['navy'], foreground=p['header_ink'], font=(FONT, 17, 'bold'))
     style.configure('Section.TLabel', background=p['card'], foreground=p['ink'], font=(FONT, 11, 'bold'))
     style.configure('Title.TLabel', background=p['card'], foreground=p['ink'], font=(FONT, 15, 'bold'))
+    style.configure('PageTitle.TLabel', background=p['bg'], foreground=p['ink'], font=(FONT, 16, 'bold'))
+    style.configure('PageSub.TLabel', background=p['bg'], foreground=p['muted'], font=(FONT, 9))
     style.configure('Badge.TLabel', background=p['soft'], foreground=p['blue'], font=(FONT, 8, 'bold'), padding=(8, 4))
     style.configure('Step.TLabel', background=p['soft'], foreground=p['blue'], font=('Segoe UI', 10, 'bold'), padding=(7, 3))
-    style.configure('TButton', background=p['button'], foreground=p['ink'], borderwidth=0, padding=(12, 8), font=(FONT, 9))
+    style.configure('TButton', width=0, background=p['button'], foreground=p['ink'], borderwidth=0, padding=(8, 5), font=(FONT, 9))
     style.map('TButton', background=[('disabled', p['button_disabled']), ('pressed', p['button_pressed']), ('active', p['button_hover'])],
               foreground=[('disabled', p['disabled_ink']), ('!disabled', p['ink'])])
     style.configure('Accent.TButton', background=p['accent'], foreground='white', font=(FONT, 9, 'bold'))
     style.map('Accent.TButton', background=[('disabled', p['accent_disabled']), ('pressed', p['accent_pressed']), ('active', p['accent_hover'])],
               foreground=[('disabled', p['accent_disabled_ink']), ('!disabled', 'white')])
-    style.configure('Ghost.TButton', background=p['card'], foreground=p['muted'], padding=(8, 8))
+    style.configure('Ghost.TButton', background=p['card'], foreground=p['muted'], padding=(6, 4))
     style.map('Ghost.TButton', background=[('disabled', p['card']), ('pressed', p['soft']), ('active', p['soft'])],
               foreground=[('disabled', p['ghost_disabled_ink']), ('active', p['blue']), ('!disabled', p['muted'])])
-    style.configure('Header.TButton', background=p['header_button'], foreground=p['header_button_ink'], padding=(12, 8))
+    style.configure('Header.TButton', background=p['header_button'], foreground=p['header_button_ink'], padding=(8, 5))
     style.map('Header.TButton', background=[('disabled', p['header_button_disabled']), ('pressed', p['header_button_pressed']), ('active', p['header_button_hover'])],
               foreground=[('disabled', p['header_disabled_ink']), ('!disabled', p['header_button_ink'])])
+    style.configure('Nav.TButton', background=p['navy'], foreground=p['header_muted'],
+                    padding=(10, 8), anchor='w', font=(FONT, 9), borderwidth=0)
+    style.map('Nav.TButton', background=[('disabled', p['navy']), ('pressed', p['header_button_pressed']), ('active', p['header_button'])],
+              foreground=[('disabled', p['header_disabled_ink']), ('active', p['header_ink']), ('!disabled', p['header_muted'])])
+    style.configure('NavSelected.TButton', background=p['header_button'], foreground=p['header_ink'],
+                    padding=(10, 8), anchor='w', font=(FONT, 9, 'bold'), borderwidth=0)
+    style.map('NavSelected.TButton', background=[('disabled', p['header_button_disabled']), ('pressed', p['header_button_pressed']), ('active', p['header_button_hover'])],
+              foreground=[('disabled', p['header_disabled_ink']), ('!disabled', p['header_ink'])])
+    for name in ('Compact.TButton', 'Compact.Accent.TButton', 'Compact.Ghost.TButton'):
+        style.configure(name, padding=(6, 2))
     style.configure('Danger.TButton', foreground=p['red'], background=p['danger'])
     style.map('Danger.TButton', background=[('disabled', p['bg']), ('pressed', p['danger_pressed']), ('active', p['danger_hover'])],
               foreground=[('disabled', p['danger_disabled_ink']), ('!disabled', p['red'])])
@@ -162,11 +174,14 @@ def apply_theme(root, mode='light'):
               background=[('disabled', p['bg']), ('active', p['soft']), ('!disabled', p['combo_button'])],
               foreground=[('disabled', p['input_hint']), ('!disabled', p['ink'])],
               arrowcolor=[('disabled', p['disabled_ink']), ('!disabled', p['muted'])], bordercolor=[('focus', p['blue'])])
-    style.configure('Treeview', rowheight=34, fieldbackground=p['card'], background=p['card'], foreground=p['ink'], borderwidth=0, font=(FONT, 9))
+    row_height = max(34, round(float(root.tk.call('tk', 'scaling')) * 21))
+    style.configure('Treeview', rowheight=row_height, fieldbackground=p['card'], background=p['card'], foreground=p['ink'], borderwidth=0, font=(FONT, 9))
     style.layout('Treeview', [('Treeview.treearea', {'sticky': 'nswe'})])
-    style.configure('Treeview.Heading', background=p['tree_heading'], foreground=p['muted'], borderwidth=0, padding=(10, 8), font=(FONT, 8, 'bold'))
+    style.configure('Treeview.Heading', background=p['tree_heading'], foreground=p['muted'], borderwidth=0, padding=(10, 8), font=(FONT, 9, 'bold'))
     style.map('Treeview.Heading', background=[('active', p['tree_heading_hover'])], foreground=[('!disabled', p['muted'])])
     style.map('Treeview', background=[('selected', p['selection'])], foreground=[('selected', p['selection_ink'])])
+    style.configure('Queue.Treeview', rowheight=row_height, font=(FONT, 9))
+    style.configure('Queue.Treeview.Heading', font=(FONT, 9), padding=(7, 7))
     style.configure('TRadiobutton', background=p['card'], foreground=p['ink'], font=(FONT, 9), padding=(0, 4),
                     indicatorbackground=p['input'], indicatorforeground=p['ink'], bordercolor=p['border'], lightcolor=p['border'], darkcolor=p['border'])
     style.map('TRadiobutton', background=[('active', p['card'])], foreground=[('disabled', p['disabled_ink']), ('!disabled', p['ink'])],
@@ -186,6 +201,8 @@ def apply_theme(root, mode='light'):
                         lightcolor=p['card'], darkcolor=p['card'], arrowsize=11, arrowcolor=p['muted'])
         style.map(name, background=[('pressed', p['scrollbar_pressed']), ('active', p['scrollbar_hover'])],
                   arrowcolor=[('disabled', p['disabled_ink']), ('!disabled', p['muted'])])
+    for orientation in ('Horizontal', 'Vertical'):
+        style.configure(f'Queue.{orientation}.TScrollbar', gripcount=0, gripsize=0)
     style.configure('TSeparator', background=p['border'])
     style.configure('TNotebook', background=p['card'], borderwidth=0, tabmargins=(0, 0, 0, 6))
     style.configure('TNotebook.Tab', background=p['tab'], foreground=p['muted'], padding=(14, 9), borderwidth=0)

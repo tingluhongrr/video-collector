@@ -1,21 +1,44 @@
-MIT License
+视频采集器非商业使用许可协议
+LicenseRef-VideoCollector-NonCommercial-1.0
 
 Copyright (c) 2026 汀鹭鸿
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+重要提示：本许可下提供的软件仅供个人学习、研究和非商业交流。
+禁止将本软件用于商业用途；通过本软件获取的视频也仅供个人学习、研究，禁止商业使用。
+请重点阅读第三条“禁止商用”和第六条“担保与责任限制”。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+一、适用范围与第三方权利
+本许可仅适用于发布者依法享有著作权或已取得相应授权、并明确按本许可提供的本项目自有代码和文档。
+第三方代码、依赖和组件分别适用其原始许可证。不得依据本许可修改、撤销或额外限制第三方许可证已经授予的权利。
+本软件的非商业使用约定不意味着 yt-dlp 或其他第三方组件的原始许可禁止商用，也不表示这些项目为本软件提供担保或认可。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+二、非商业授权
+在遵守本许可及适用法律的前提下，免费允许个人为学习、研究和非商业交流而使用、查看、复制、修改和分发本许可范围内的代码及软件。
+复制或分发时，应保留著作权声明、本许可、免责声明以及适用的第三方许可；修改后的版本应清楚说明修改事实，不得冒充原作者或官方版本。
+本许可不授予作者名称、商标或第三方内容的商业使用权。
+
+三、禁止商用
+禁止为直接或间接营利、商业经营或企业生产业务使用本许可范围内的软件，包括但不限于：
+1. 出售、付费转售、捆绑销售本软件，或将其作为收费产品的一部分；
+2. 提供收费下载、代采集、会员服务、商业接口或其他商业服务；
+3. 用于广告营销、引流变现、电商推广、企业业务采集或商业内容生产；
+4. 将通过本软件获取的视频用于销售、付费课程、广告、商业账号运营或其他商业用途。
+本条不能限制第三方组件依其原许可允许的独立使用，也不能取消此前已合法取得的其他许可。
+
+四、视频及其他内容的权利
+视频、音频、封面、字幕及其他内容的权利归原权利人所有。本软件和本许可不授予这些内容的著作权、转载权、传播权或其他权益。
+使用者须在取得必要授权或适用法律明确允许的范围内访问和保存内容。“个人学习、研究”不当然使所有下载行为合法，也不当然允许转载或公开传播。
+不得利用本软件侵犯他人著作权、隐私或其他合法权益，不得违法绕过访问控制、付费限制、加密保护或账号权限。
+
+五、安全与使用责任
+使用者应妥善保护账号、Cookie、代理配置和下载文件，并遵守适用法律及相关平台规则。
+使用者应依法对其使用、修改、分发软件和处理所得内容的行为负责。具体责任应依据法律和事实确定，本许可不预先免除任何责任主体依法应当承担的义务。
+
+六、担保与责任限制
+在法律允许的范围内，软件按现状提供，不承诺无缺陷、持续可用、适合特定用途，或能够解析、下载、完整保存所有视频。
+对于因用户违法使用或第三方原因引起、依法不应由发布者承担的损失，发布者不承担赔偿责任。依法应由发布者承担的责任，依适用法律处理。
+本许可不免除造成他人人身损害的责任，不免除因故意或重大过失造成他人财产损失的责任，也不排除其他依法不能免除的责任或限制使用者的法定权利。
+
+七、历史许可与条款效力
+本许可不追溯撤销此前依 MIT 或其他许可已经合法取得的权利。此前按 MIT 许可发布的副本，仍可依原许可使用；其原文保存在 licenses/PROJECT-LEGACY-MIT.txt 中。
+如果某项条款依适用法律无效，其余能够独立适用的条款继续适用。争议依适用法律，通过协商或有管辖权的法定途径解决。
