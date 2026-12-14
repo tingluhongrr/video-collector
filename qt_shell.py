@@ -27,14 +27,11 @@ NAVIGATION = (
     ('queue', '下载队列', 'downloads'),
     ('history', '下载历史', 'history'),
     ('logs', '运行日志', 'logs'),
-    ('sites', '站点设置', 'settings'),
-    ('updates', '组件更新', 'updates'),
-    ('settings', '界面设置', 'appearance'),
-    ('about', '关于', 'about'),
     ('theme', '主题切换', 'theme'),
-    ('check_updates', '检查更新', 'check_updates'),
+    ('settings', '设置', 'settings'),
+    ('about', '关于', 'about'),
 )
-NAVIGATION_ACTIONS = frozenset(('logs', 'sites', 'updates', 'theme', 'check_updates'))
+NAVIGATION_ACTIONS = frozenset(('logs', 'theme'))
 TOOLBAR_ACTIONS = {
     'collect': ('queue', 'logs'),
     'queue': ('collect', 'logs'),

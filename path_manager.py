@@ -124,6 +124,10 @@ class PathManager:
         return self.config / 'settings.json'
 
     @property
+    def download_queue(self):
+        return self.config / 'download-queue.sqlite3'
+
+    @property
     def hidden(self):
         return self.config / 'history-hidden.json'
 

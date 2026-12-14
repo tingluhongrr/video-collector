@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from persistence import atomic_json
+from download_plan import preferences as plan_preferences
 
 SITES = {'bilibili': '哔哩哔哩', 'youtube': 'YouTube', 'douyin': '抖音'}
 DOMAINS = {'bilibili': ('bilibili.com', 'b23.tv'),
@@ -90,9 +91,10 @@ def default_config():
             'theme': 'light', 'appearance': DEFAULT_APPEARANCE.copy(), 'window': DEFAULT_WINDOW.copy(),
             'layout': DEFAULT_LAYOUT.copy(),
             'completion_notifications': True,
+            'clipboard_links': False, 'tray_after_download': False,
             'output_directory': '', 'history_directories': [], 'history_data_directories': [], 'segment_workers': 4,
             'output_profile': 'editing', 'hardware_encoding': 'auto',
-            **DEFAULT_FILE_PREFERENCES}
+            **DEFAULT_FILE_PREFERENCES, **plan_preferences({})}
 
 
 def directory_preference(value):
@@ -144,8 +146,10 @@ def load_config(path):
             config['window']['maximized'] = window['maximized']
     config['layout'] = layout_preferences(saved.get('layout'))
     config.update(download_file_preferences(saved))
-    if isinstance(saved.get('completion_notifications'), bool):
-        config['completion_notifications'] = saved['completion_notifications']
+    config.update(plan_preferences(saved))
+    for key in ('completion_notifications', 'clipboard_links', 'tray_after_download'):
+        if isinstance(saved.get(key), bool):
+            config[key] = saved[key]
     workers = saved.get('segment_workers')
     if type(workers) is int and 1 <= workers <= 16:
         config['segment_workers'] = workers

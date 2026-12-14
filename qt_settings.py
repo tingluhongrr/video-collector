@@ -14,7 +14,9 @@ from PySide6.QtWidgets import (
     QStyle, QStyleOptionButton, QTabBar, QVBoxLayout, QWidget,
 )
 
-from collector import DEFAULT_OUTPUT
+from collector import DEFAULT_OUTPUT, local_download_date
+from download_plan import (FIELDS, FLOORS, POLICIES, PRESETS, estimate, preferences as plan_preferences,
+                           render_name, validate_template)
 from cookie_validation import CookieValidationError
 from qt_appearance import DENSITIES, GLASS_MODES, MOTION_MODES, THEME_MODES
 from qt_window_state import MINIMUM_WINDOW_SIZE, WINDOW_PRESETS
@@ -65,6 +67,9 @@ class QtSettings(QWidget):
     _cookie_result = Signal(str, object, str)
     _migration_result = Signal(object, str)
     file_preferences_changed = Signal()
+    plan_changed = Signal()
+    general_changed = Signal(str, bool)
+    migration_busy_changed = Signal()
 
     def __init__(self, shell, *, root_dir, output_changed, check_updates, update_reason=lambda: '',
                  path_manager=None, change_paths=None, migrate_paths=None, migration_finished=None):
@@ -83,7 +88,6 @@ class QtSettings(QWidget):
         self._layout_metrics = []
         self._worker = None
         self._migration_worker = None
-        self._notifications_changed = False
         self._cookie_buttons = []
         self._directory_mutations = []
         self._sites = {}
@@ -101,8 +105,9 @@ class QtSettings(QWidget):
         self.tabs.setAccessibleName('设置分类')
         self.outer.addWidget(self.tabs)
         for key, title, build in (
+            ('general', '常规', self._build_general), ('download', '下载', self._build_download),
+            ('plan', '命名与画质', self._build_plan),
             ('appearance', '外观', self._build_appearance), ('window', '窗口', self._build_window),
-            ('download', '下载', self._build_download), ('general', '常规', self._build_general),
             ('sites', '站点', self._build_sites), ('updates', '组件更新', self._build_updates),
         ):
             index = self.tabs.addTab(title)
@@ -114,7 +119,6 @@ class QtSettings(QWidget):
             self.outer.addWidget(panel)
             panel.hide()
         self.save_button = self._button('保存设置', self.save, 'primary')
-        self.save_button.setToolTip('保存下载、常规、站点和组件更新设置。')
         self.cookie_note = self._label('')
         self.cookie_note.hide()
         self.outer.addWidget(self.cookie_note)
@@ -136,12 +140,14 @@ class QtSettings(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh_directories()
+        if self.tabs.tabData(self.tabs.currentIndex()) == 'plan':
+            self._preview_name()
 
     def _select_tab(self, index):
         category = self.tabs.tabData(index)
         for key, panel in self._pages.items():
             panel.setVisible(key == category)
-        self.save_button.setVisible(category not in ('appearance', 'window'))
+        self.save_button.setVisible(category not in ('general', 'appearance', 'window'))
         self.cookie_note.setVisible(category == 'sites' and bool(self.cookie_note.text()))
         if category == 'download':
             if self.path_manager is not None:
@@ -152,6 +158,8 @@ class QtSettings(QWidget):
                     self.output.setText(selected)
         if category == 'general':
             self._sync_notifications()
+        if category == 'plan':
+            self._preview_name()
 
     def _column(self, widget, *, spacing=8, margin=0):
         layout = QVBoxLayout(widget)
@@ -303,6 +311,67 @@ class QtSettings(QWidget):
         self.output_profile.currentIndexChanged.connect(self._sync_hardware)
         self._sync_hardware()
 
+    def _build_plan(self, panel):
+        values = plan_preferences(self.shell.config)
+        card = self._card(panel, '文件命名', '保存设置后用于新任务。已有文件和续传任务保留原名。')
+        form = self._form(card)
+        self.name_preset = self._combo({**PRESETS, '': '自定义'})
+        self.name_preset.setMinimumContentsLength(13)
+        template = values['filename_template']
+        self._set_choice(self.name_preset, template if template in PRESETS else '')
+        form.addRow('命名方式', self.name_preset)
+        self.name_template = QLineEdit(template)
+        self.name_template.setAccessibleName('自定义文件名模板')
+        self.name_template.setMaxLength(160)
+        self.name_template.setPlaceholderText('例如 {author} - {title} [{quality}]')
+        card.addWidget(self.name_template)
+        self.field_hint = self._label('   '.join('{' + field + '} ' + title for field, title in FIELDS.items()))
+        card.addWidget(self.field_hint)
+        self.name_preview = self._label('')
+        self.name_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.name_preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        card.addWidget(self.name_preview)
+        self.name_preset.currentIndexChanged.connect(self._preview_name)
+        self.name_template.textChanged.connect(self._preview_name)
+        self.output_profile.currentIndexChanged.connect(self._preview_name)
+        self._preview_name()
+        card = self._card(panel, '最低画质', '横竖屏都按短边判断。手动设置的下载画质仍为上限。')
+        form = self._form(card)
+        self.minimum_quality = self._combo(FLOORS)
+        self.quality_policy = self._combo(POLICIES)
+        self.quality_policy.setMinimumContentsLength(20)
+        self._set_choice(self.minimum_quality, values['minimum_quality'])
+        self._set_choice(self.quality_policy, values['quality_policy'])
+        form.addRow('最低要求', self.minimum_quality)
+        form.addRow('画质不足或未知时', self.quality_policy)
+        self.quality_policy.setEnabled(bool(self.minimum_quality.currentData()))
+        self.minimum_quality.currentIndexChanged.connect(
+            lambda: self.quality_policy.setEnabled(bool(self.minimum_quality.currentData())))
+        card.addWidget(self._label('选择等待确认时，其余任务会继续下载。本批结束后，可在下载队列处理待确认的视频。'))
+
+    def _template(self):
+        return validate_template(self.name_preset.currentData() or self.name_template.text())
+
+    def _preview_name(self, *_):
+        custom = not self.name_preset.currentData()
+        self.name_template.setVisible(custom)
+        self.field_hint.setVisible(custom)
+        collection = getattr(self.shell, 'collection', None)
+        item = collection.selected_item() if collection else {}
+        info = item.get('preview')
+        if info:
+            prefix = '所选预览'
+            fmt = estimate(info, item.get('quality', 'best'), self.output_profile.currentData())
+        else:
+            prefix = '示例预览'
+            info = {'title': '山城夜景', 'uploader': '光影手记', 'platform': 'bilibili', 'id': 'BV123'}
+            fmt = {'width': 3840, 'height': 2160, 'fps': 60}
+        try:
+            name = render_name(self._template(), info, info.get('platform'), local_download_date(), fmt)
+            self.name_preview.setText(f'{prefix}    {name}.mp4')
+        except ValueError as exc:
+            self.name_preview.setText(str(exc))
+
     def _build_legacy_directory(self, panel):
         card = self._card(panel, '保存位置', '留空使用系统视频文件夹下的 VideoCollector 目录。')
         row = QHBoxLayout()
@@ -369,11 +438,37 @@ class QtSettings(QWidget):
             action.setToolTip(str(getattr(paths, key)))
 
     def _build_general(self, panel):
-        card = self._card(panel, '下载完成提醒', '任务结束后在 Windows 通知中显示结果。')
-        self.notifications = QCheckBox('显示下载完成提醒')
-        self._sync_notifications()
-        self.notifications.toggled.connect(self._mark_notifications_changed)
-        card.addWidget(self.notifications)
+        def switch(card, key, title, description):
+            control = _FileSettingSwitch(title, self.shell)
+            control.setObjectName(key)
+            control.setChecked(self.shell.config.get(key, False))
+            control.setAccessibleDescription(description)
+            control.toggled.connect(lambda enabled: self._save_general(key, control, enabled))
+            card.addWidget(control)
+            card.addWidget(self._label(description))
+            return control
+
+        links = self._card(panel, '链接识别')
+        self.clipboard_links = switch(links, 'clipboard_links', '识别剪贴板中的视频链接',
+            '复制新链接后，工具栏会提示添加。点击后才联网解析，不会自动下载。')
+        completion = self._card(panel, '下载完成后')
+        self.notifications = switch(completion, 'completion_notifications', '显示完成提醒',
+            '在 Windows 通知中显示本批次的处理结果。')
+        self.tray_after_download = switch(completion, 'tray_after_download', '成功下载后最小化到系统托盘',
+            '有失败任务时保留窗口。点击托盘图标可恢复窗口，右键可退出。')
+        panel.addWidget(self._label('此页的更改会自动保存。'))
+
+    def _save_general(self, key, control, enabled):
+        config = self.shell.config
+        previous = config.get(key, False)
+        config[key] = enabled
+        if not self.shell.save_preferences():
+            config[key] = previous
+            with QSignalBlocker(control):
+                control.setChecked(previous)
+            return
+        self.general_changed.emit(key, enabled)
+        self.shell.set_status('常规设置已保存。')
 
     def _build_sites(self, panel):
         picker = self._form(panel)
@@ -492,12 +587,8 @@ class QtSettings(QWidget):
         self.hardware.setToolTip('剪辑兼容模式下可选择转换方式。' if not enabled else '显卡不可用时自动回退到 CPU。')
 
     def _sync_notifications(self):
-        if not self._notifications_changed:
-            with QSignalBlocker(self.notifications):
-                self.notifications.setChecked(self.shell.config['completion_notifications'])
-
-    def _mark_notifications_changed(self, _):
-        self._notifications_changed = True
+        with QSignalBlocker(self.notifications):
+            self.notifications.setChecked(self.shell.config['completion_notifications'])
 
     def _browse_output(self):
         selected = QFileDialog.getExistingDirectory(
@@ -575,6 +666,7 @@ class QtSettings(QWidget):
         if answer != QMessageBox.StandardButton.Yes or self.directory_busy_reason():
             return
         self._migration_busy = True
+        self.migration_busy_changed.emit()
         self.update_actions()
         self._set_migration_note('正在导入旧目录的管理数据…')
         migrate = self.migrate_paths
@@ -597,6 +689,7 @@ class QtSettings(QWidget):
 
     def _finish_migration(self, result, error):
         self._migration_busy = False
+        self.migration_busy_changed.emit()
         self.update_actions()
         if error:
             self._set_migration_note(f'导入未完成，旧目录文件已保留。{error}')
@@ -677,7 +770,7 @@ class QtSettings(QWidget):
                 'Cookie 读取结束后可用。' if self._cookie_busy else '')
         for button in (*self._cookie_buttons, self.save_button):
             button.setEnabled(not busy)
-            button.setToolTip(busy or ('保存下载、常规、站点和组件更新设置。' if button is self.save_button else ''))
+            button.setToolTip(busy or ('保存下载、站点和组件更新设置。' if button is self.save_button else ''))
         reason = busy or self.update_reason()
         self.update_button.setEnabled(not reason)
         self.update_button.setToolTip(reason or '检查 yt-dlp 组件的正式版本。')
@@ -750,6 +843,15 @@ class QtSettings(QWidget):
                 self.shell.set_status('无法读取该目录路径，请选择有效的默认下载目录。')
                 return False
         draft = copy.deepcopy(config)
+        try:
+            template = self._template()
+        except ValueError as exc:
+            self.select_category('plan')
+            self.name_template.setFocus()
+            self.shell.set_status(str(exc))
+            return False
+        draft.update(filename_template=template, minimum_quality=self.minimum_quality.currentData(),
+                     quality_policy=self.quality_policy.currentData())
         for site, values in self._sites.items():
             draft['sites'][site].update({key: values[key].text().strip() for key in ('cookies', 'proxy')})
         youtube = self._sites['youtube']
@@ -762,8 +864,6 @@ class QtSettings(QWidget):
         draft.update(update_proxy=self.update_proxy.text().strip(),
                      segment_workers=self.segments.value(), output_profile=self.output_profile.currentData(),
                      hardware_encoding=self.hardware.currentData())
-        if self._notifications_changed:
-            draft['completion_notifications'] = self.notifications.isChecked()
         if legacy:
             draft['output_directory'] = output
             roots = draft['history_directories']
@@ -782,9 +882,9 @@ class QtSettings(QWidget):
                 self.output_changed(Path(output) if output else DEFAULT_OUTPUT)
             self.output.setText(output)
             self.output.setModified(False)
-        self._notifications_changed = False
         self._sites['youtube']['cookies'].setText(profile['cookies'])
         self.cookie_note.hide()
         self.cookie_note.clear()
+        self.plan_changed.emit()
         self.shell.set_status('设置已保存。')
         return True

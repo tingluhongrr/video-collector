@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
+from download_plan import (DEFAULT_TEMPLATE, FLOORS, POLICIES, estimate, plans_for, prefer_minimum,
+                           quality_label, render_name, resolution, validate_template)
 from download_targets import (filename_title, folder_target, lock_output_directory, metadata_at,
                               publish_media, select_video_target, utf16_length)
 from path_manager import PathManager, default_paths, load_paths
@@ -161,6 +163,13 @@ class Settings:
     data_directory: Path | None = None
     legacy_video_directories: tuple[Path, ...] = ()
     history_data_directories: tuple[Path, ...] = ()
+    filename_template: str = DEFAULT_TEMPLATE
+    minimum_quality: int = 0
+    quality_policy: str = 'skip'
+
+
+class QualityHold(Exception):
+    """The selected video should not be committed without a decision."""
 
 
 def download_paths(settings):
@@ -318,6 +327,11 @@ def error_hint(message: str) -> str:
 
 
 def validate_settings(settings):
+    validate_template(settings.filename_template)
+    if type(settings.minimum_quality) is not int or settings.minimum_quality not in FLOORS:
+        raise ValueError('请从可用的最低画质选项中选择。')
+    if settings.quality_policy not in POLICIES:
+        raise ValueError('请选择有效的低画质处理方式。')
     if settings.output_profile not in ('original', 'editing'):
         raise ValueError('输出编码模式必须为 original 或 editing。')
     if settings.hardware_encoding not in ('auto', 'cpu'):
@@ -407,6 +421,7 @@ def preview_video(source: str, settings: Settings, emit=lambda _: None, *, check
                                    'label': f"{width or '?'} × {height}"}
         result = {key: _preview_text(info.get(key)) for key in ('id', 'title', 'uploader', 'description')}
         result['title'] = result['title'] or '未命名视频'
+        result['uploader'] = result['uploader'] or _preview_text(info.get('channel'))
         duration = info.get('duration')
         try:
             result['duration'] = (duration if isinstance(duration, (int, float)) and not isinstance(duration, bool)
@@ -414,7 +429,7 @@ def preview_video(source: str, settings: Settings, emit=lambda _: None, *, check
         except OverflowError:
             result['duration'] = None
         result['thumbnail'] = info.get('thumbnail') if isinstance(info.get('thumbnail'), str) else None
-        result.update(url=url, platform=validate_host(url),
+        result.update(url=url, platform=validate_host(url), plans=plans_for(info),
                       qualities=[resolutions[key] for key in sorted(resolutions, reverse=True)])
         return result
 
@@ -561,7 +576,20 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
             target = None
             marker_path = None
             staging = None
+            strict = settings.minimum_quality and settings.quality_policy != 'best'
+            quality_hold = None
             last_progress = [0.0, None, None]
+
+            def check_quality(fmt, label):
+                if not settings.minimum_quality:
+                    return
+                row.update(selected_quality=resolution(fmt), minimum_quality=settings.minimum_quality)
+                if row['selected_quality'] < settings.minimum_quality:
+                    reason = f'{label}为{quality_label(fmt)}，未达到最低要求 {settings.minimum_quality}p。'
+                    if strict:
+                        raise QualityHold(reason)
+                    row['hint'] = reason + '已允许按可用画质下载。'
+                    emit(row['hint'])
 
             def progress(data):
                 check_pause()
@@ -607,6 +635,7 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                 check_pause()
 
             def verify_completed_file(path):
+                nonlocal quality_hold
                 check_pause()
                 actual = Path(path).resolve()
                 expected = staging / 'media.mp4' if staging is not None else target.media if target else None
@@ -626,6 +655,19 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                     except MediaValidationError as exc:
                         raise RuntimeError(f'{exc} 文件已保留，请检查后选择重新下载。') from exc
                 check_pause()
+                if strict:
+                    from compatibility_encoder import probe_media
+                    try:
+                        check_quality(probe_media(actual, ffmpeg, check_pause), '成片画质')
+                    except QualityHold as exc:
+                        # Do not reuse a mislabeled file on a future attempt. Keep
+                        # the verified bytes in the private transfer cache.
+                        if actual.parent != staging or staging.resolve() != staging:
+                            raise ValueError('暂存目录发生变化，请检查数据目录。') from exc
+                        publish_media(actual, staging / f'below-{uuid.uuid4().hex}.mp4', check_pause)
+                        marker.unlink(missing_ok=True)
+                        quality_hold = exc
+                        raise
                 if staging is not None:
                     if target.directory.resolve() != target.directory:
                         raise ValueError('视频保存目录包含指向其他位置的链接。')
@@ -662,6 +704,8 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
             if request_settings.output_profile == 'editing':
                 from format_preferences import format_options
                 options.update(format_options(settings.quality, 'editing', ffmpeg_available=bool(ffmpeg)))
+            elif settings.minimum_quality and ffmpeg:
+                options['format'] = f'bv*{cap}+ba/b{cap}/bv{cap}'
             if request_settings.cookies:
                 options['cookiefile'] = request_settings.cookies
             if request_settings.proxy:
@@ -717,68 +761,95 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                         row['hint'] = '已有下载记录，但原位置未找到完整视频；请查看下载历史，或选择“重新下载”。'
                         emit(row['hint'])
                 else:
-                    target = select_video_target(paths, platform, info, download_date, layout, force_download_id)
-                    row.update(directory=str(target.directory), download_date=target.day,
-                               output_layout=layout, filename_stem=target.stem, metadata_only=not settings.download,
-                               video_root=str(output))
-                    if force_download_id:
-                        row['force_download_id'] = force_download_id
-                    if settings.download:
-                        row['media_filename'] = target.media.name
-                        if target.media.is_symlink():
-                            raise ValueError('目标视频文件是链接，请检查下载目录后重试。')
-                        if managed:
-                            staging = target.staging_directory(paths)
-                            ydl.params['outtmpl']['default'] = video_filename_template(staging, 'media', info)
-                            marker_path = validation_marker(staging / 'media.mp4')
-                        else:
-                            ydl.params['outtmpl']['default'] = video_filename_template(target.directory, target.stem, info)
-                        if not managed and layout == 'flat':
-                            marker_path = target.media.with_name(target.media.name + '.vc-verify-pending')
-                        if marker_path is not None:
-                            ydl.params['collector_validation_marker'] = marker_path
-                    atomic_json(report_path, report)
-                    metadata = None
-                    if settings.save_metadata:
-                        metadata_path = target.metadata_path(paths, layout, platform, video_id)
-                        previous = metadata_at(metadata_path)
-                        if (metadata_path.is_file() and
-                                (str(previous.get('id')) != video_id or previous.get('platform') != platform
-                                 or previous.get('force_download_id', force_download_id) != force_download_id)):
-                            raise ValueError('元数据文件名已被占用，请检查该文件或选择新的保存位置。')
-                        fields = ('id', 'title', 'description', 'uploader', 'uploader_id',
-                                  'duration', 'upload_date', 'timestamp', 'view_count',
-                                  'like_count', 'comment_count', 'tags', 'thumbnail')
-                        metadata = {key: info.get(key) for key in fields}
-                        metadata.update(platform=platform, webpage_url=url, download_date=target.day,
-                                        collected_at=datetime.now(timezone.utc).isoformat(),
-                                        filename_stem=target.stem, output_layout=layout,
-                                        video_root=str(output), directory=str(target.directory),
-                                        metadata_only=not settings.download, media_confirmed=False,
-                                        output_profile=request_settings.output_profile,
-                                        hardware_encoding=request_settings.hardware_encoding)
-                        if force_download_id:
-                            metadata['force_download_id'] = force_download_id
+                    metadata = metadata_path = None
+
+                    def prepare_destination(selected):
+                        nonlocal target, staging, marker_path, metadata, metadata_path
+                        check_pause()
+                        named = info
                         if settings.download:
-                            metadata['media_filename'] = target.media.name
-                        if (previous.get('media_confirmed') is True and previous.get('media_filename') == target.media.name
-                                and previous.get('platform') == platform and str(previous.get('id')) == video_id):
-                            # An explicit information refresh does not revoke a prior media confirmation.
-                            metadata.update(media_confirmed=True, metadata_only=False, media_filename=target.media.name)
-                        elif not settings.download and previous and 'output_layout' not in previous:
-                            # Preserve the discovery rules of an existing legacy folder.
-                            for field in ('output_layout', 'metadata_only', 'media_confirmed'):
-                                metadata.pop(field)
-                        atomic_json(metadata_path, metadata)
-                        row['metadata'] = str(metadata_path)
+                            check_quality(selected, '可用画质')
+                        if settings.filename_template != DEFAULT_TEMPLATE:
+                            fmt = selected if settings.download else estimate(
+                                {'plans': plans_for(info)}, settings.quality, settings.output_profile) or info
+                            stem = render_name(settings.filename_template, info, platform, download_date, fmt)
+                            named = dict(info, _collector_stem=stem)
+                        target = select_video_target(paths, platform, named, download_date, layout, force_download_id)
+                        row.update(directory=str(target.directory), download_date=target.day,
+                                   output_layout=layout, filename_stem=target.stem, metadata_only=not settings.download,
+                                   video_root=str(output))
+                        if force_download_id:
+                            row['force_download_id'] = force_download_id
+                        if settings.download:
+                            row['media_filename'] = target.media.name
+                            if target.media.is_symlink():
+                                raise ValueError('目标视频文件是链接，请检查下载目录后重试。')
+                            if managed or strict:
+                                staging = target.staging_directory(paths)
+                                ydl.params['outtmpl']['default'] = video_filename_template(staging, 'media', selected)
+                                marker_path = validation_marker(staging / 'media.mp4')
+                            else:
+                                ydl.params['outtmpl']['default'] = video_filename_template(target.directory, target.stem, selected)
+                            if staging is None and layout == 'flat':
+                                marker_path = target.media.with_name(target.media.name + '.vc-verify-pending')
+                            if marker_path is not None:
+                                ydl.params['collector_validation_marker'] = marker_path
+                            if not managed and not strict:
+                                target.directory.mkdir(parents=True, exist_ok=True)
                         atomic_json(report_path, report)
+                        metadata = None
+                        if settings.save_metadata:
+                            metadata_path = target.metadata_path(paths, layout, platform, video_id)
+                            previous = metadata_at(metadata_path)
+                            if (metadata_path.is_file() and
+                                    (str(previous.get('id')) != video_id or previous.get('platform') != platform
+                                     or previous.get('force_download_id', force_download_id) != force_download_id)):
+                                raise ValueError('元数据文件名已被占用，请检查该文件或选择新的保存位置。')
+                            fields = ('id', 'title', 'description', 'uploader', 'uploader_id',
+                                      'duration', 'upload_date', 'timestamp', 'view_count',
+                                      'like_count', 'comment_count', 'tags', 'thumbnail')
+                            metadata = {key: info.get(key) for key in fields}
+                            metadata.update(platform=platform, webpage_url=url, download_date=target.day,
+                                            collected_at=datetime.now(timezone.utc).isoformat(),
+                                            filename_stem=target.stem, output_layout=layout,
+                                            video_root=str(output), directory=str(target.directory),
+                                            metadata_only=not settings.download, media_confirmed=False,
+                                            output_profile=request_settings.output_profile,
+                                            hardware_encoding=request_settings.hardware_encoding)
+                            if force_download_id:
+                                metadata['force_download_id'] = force_download_id
+                            if settings.download:
+                                metadata['media_filename'] = target.media.name
+                            if (previous.get('media_confirmed') is True and previous.get('media_filename') == target.media.name
+                                    and previous.get('platform') == platform and str(previous.get('id')) == video_id):
+                                # An explicit information refresh does not revoke a prior media confirmation.
+                                metadata.update(media_confirmed=True, metadata_only=False, media_filename=target.media.name)
+                            elif not settings.download and previous and 'output_layout' not in previous:
+                                # Preserve the discovery rules of an existing legacy folder.
+                                for field in ('output_layout', 'metadata_only', 'media_confirmed'):
+                                    metadata.pop(field)
+                            atomic_json(metadata_path, metadata)
+                            row['metadata'] = str(metadata_path)
+                            atomic_json(report_path, report)
+
+                    needs_stream = settings.minimum_quality or any(
+                        token in settings.filename_template for token in ('{quality}', '{fps}'))
+                    if settings.download and needs_stream:
+                        ydl.params['collector_before_transfer'] = prepare_destination
+                    else:
+                        prepare_destination(info)
                     check_pause()
                     if not settings.download:
                         row['status'] = 'metadata_saved'
                     else:
-                        if not managed:
-                            target.directory.mkdir(parents=True, exist_ok=True)
-                        processed = ydl.process_ie_result(info, download=True)
+                        try:
+                            selection = prefer_minimum(info, settings.quality, settings.minimum_quality)
+                            processed = ydl.process_ie_result(selection, download=True)
+                        except Exception:
+                            # yt-dlp wraps post-hook exceptions in DownloadError.
+                            if quality_hold is not None:
+                                raise quality_hold from None
+                            raise
                         if not completed_files or not all(Path(p).is_file() and Path(p).suffix.lower() == '.mp4'
                                                           for p in completed_files):
                             raise RuntimeError('下载未产生完整文件，请检查平台限制或格式提示。')
@@ -810,6 +881,11 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                                 # interrupted material from the data directory.
                                 pass
                 emit(f"{row['status']}：{row.get('title') or video_id}")
+        except QualityHold as exc:
+            pending = settings.quality_policy == 'ask'
+            row.update(status='quality_pending' if pending else 'quality_skipped',
+                       hint=str(exc) + ('请在下载队列确认或跳过。' if pending else '已跳过。'))
+            emit(row['hint'])
         except Exception as exc:
             if isinstance(exc, DownloadPaused) or (pause and pause.is_set()):
                 row.update(status='paused', hint='已暂停；保留已下载部分，点击“继续下载”重试。')
@@ -844,6 +920,11 @@ def main(*, persist_log=False):
     parser.add_argument('--no-save-metadata', action='store_false', dest='save_metadata',
                         help='下载视频时不保存元数据，须与 --download 或 --force-download 同用')
     parser.add_argument('--quality', default='1080', help='最大视频高度，例如 360、720、1080，或 best')
+    parser.add_argument('--filename-template', default=DEFAULT_TEMPLATE, help='文件名模板，默认 {title}')
+    parser.add_argument('--minimum-quality', type=int, choices=tuple(FLOORS), default=0,
+                        help='最低画质，按短边判断，0 表示不限')
+    parser.add_argument('--quality-policy', choices=('skip', 'best'), default='skip',
+                        help='画质不足时跳过，或按上限内最高画质下载')
     parser.add_argument('--segment-workers', type=int, default=4, help='HTTP 下载分段数（1 到 16，1 表示普通下载）')
     parser.add_argument('--output-profile', choices=('editing', 'original'), default='editing',
                         help='输出编码：editing 为 H.264/AAC 剪辑兼容（默认），original 保留原编码')

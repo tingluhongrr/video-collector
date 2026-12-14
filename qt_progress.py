@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from qt_collection import STAGES, button, duration, fraction, label, size
 from qt_shell import StatusLabel
+from qt_monitor import SpeedChart
 
 
 class TransferMeter(QProgressBar):
@@ -188,7 +189,8 @@ class SegmentTrack(QWidget):
         width = (self.width() - gap * (len(self.parts) - 1)) / len(self.parts)
         if width <= 0:
             return
-        height = self.height()
+        height = min(self.height(), m.px(8))
+        top = (self.height() - height) / 2
         radius = min(height / 2, width / 2)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -196,10 +198,10 @@ class SegmentTrack(QWidget):
         for index, value in enumerate(self.parts):
             left = index * (width + gap)
             painter.setBrush(QColor(m.colors.progress_track))
-            painter.drawRoundedRect(QRectF(left, 0, width, height), radius, radius)
+            painter.drawRoundedRect(QRectF(left, top, width, height), radius, radius)
             if value:
                 painter.setBrush(QColor(m.colors.accent_button))
-                painter.drawRoundedRect(QRectF(left, 0, width * value / 100, height), radius, radius)
+                painter.drawRoundedRect(QRectF(left, top, width * value / 100, height), radius, radius)
 
 
 class ProgressStrip(QFrame):
@@ -211,6 +213,9 @@ class ProgressStrip(QFrame):
         self.shell, self.workflow = shell, workflow
         self._collapsed = False
         self._batch_succeeded = False
+        self._summary = ''
+        self._paused_summary = False
+        self._outcome = ''
         self.setObjectName('downloadProgressStrip')
         self.setProperty('role', 'workspaceSection')
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
@@ -222,10 +227,11 @@ class ProgressStrip(QFrame):
         self.heading.setProperty('role', 'muted')
         self.heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.indicator = TaskIndicator(shell)
+        self.speed_chart = SpeedChart(shell, compact=True)
         self.queue = button('下载队列', show_queue, 'subtle')
         self.toggle = button('收起', self._toggle, 'subtle')
         self.toggle.setObjectName('collapseDownloadProgress')
-        for widget in (title, self.indicator, self.heading, self.queue, self.toggle):
+        for widget in (title, self.indicator, self.heading, self.speed_chart, self.queue, self.toggle):
             self.header.addWidget(widget, 1 if widget is self.heading else 0)
         self.outer.addLayout(self.header)
 
@@ -279,6 +285,8 @@ class ProgressStrip(QFrame):
         self.body.setContentsMargins(0, 0, px(1), 0)
         self.body.setSpacing(px(3))
         self.actions.setSpacing(px(7))
+        self.progress.setFixedHeight(px(14))
+        self.segments.setFixedHeight(px(14))
         self.segments.updateGeometry()
         self.segments.update()
         self.updateGeometry()
@@ -303,6 +311,12 @@ class ProgressStrip(QFrame):
 
     def _finish_batch(self, batch):
         results = batch['counts']
+        self._summary = self.workflow.batch_summary(results)
+        self._last_counts = dict(results)
+        self._paused_summary = bool(batch.get('paused'))
+        self._outcome = ('error' if results.get('failed') or results.get('missing_file') else
+                         'warning' if batch.get('stopped') or results.get('cancelled')
+                         or results.get('quality_pending') or results.get('quality_skipped') else 'success')
         finished = sum(results.get(status, 0) for status in ('downloaded', 'skipped_archive', 'duplicate'))
         self._batch_succeeded = (batch.get('mode') == 'video' and not batch.get('stopped')
                                  and finished > 0 and finished == batch.get('total'))
@@ -326,9 +340,21 @@ class ProgressStrip(QFrame):
         stage = transfer.get('stage')
         percent = fraction(transfer.get('downloaded'), transfer.get('total'))
         downloading = stage == 'downloading' and working and not self.workflow.stop.is_set()
+        self.speed_chart.refresh(self.workflow.speed_samples, downloading)
         counts = self.workflow.download_counts()
         if working or metadata:
             self._batch_succeeded = False
+            self._summary = ''
+            self._paused_summary = False
+        elif self._paused_summary and self.workflow.progress.get('stage') == 'cancelled':
+            self._summary = '已取消剩余任务'
+            self._paused_summary = False
+        elif self._summary and getattr(self, '_last_counts', {}).get('quality_pending'):
+            settled = self._last_counts['quality_pending'] - counts['quality_pending']
+            if settled > 0:
+                self._last_counts['quality_pending'] -= settled
+                self._last_counts['quality_skipped'] = self._last_counts.get('quality_skipped', 0) + settled
+                self._summary = self.workflow.batch_summary(self._last_counts)
 
         if downloading and percent is not None:
             self.progress.set_progress(percent)
@@ -343,7 +369,7 @@ class ProgressStrip(QFrame):
 
         tone = ('warning' if self.workflow.paused_jobs or working and self.workflow.stop.is_set() else
                 'accent' if working or metadata or parsing else
-                'error' if counts['failed'] else 'success' if counts['completed'] else '')
+                self._outcome if self._summary else '')
         self.indicator.set_tone(tone)
         if title:
             heading = ' · '.join(value for value in (state, title) if value)
@@ -353,8 +379,8 @@ class ProgressStrip(QFrame):
             heading = '等待下载'
         elif parsing:
             heading = '正在解析视频'
-        elif any(counts.values()):
-            heading = f"已完成 {counts['completed']} · 失败 {counts['failed']} · 已取消 {counts['cancelled']}"
+        elif self._summary:
+            heading = self._summary
         else:
             heading = '暂无下载任务'
         self.heading.set_message(heading)
@@ -362,19 +388,23 @@ class ProgressStrip(QFrame):
         details = []
         if downloading:
             details.append(f'{percent}%' if percent is not None else size(transfer.get('downloaded')))
-            if transfer.get('speed'):
+            if transfer.get('speed') is not None:
                 details.append(size(transfer['speed']) + '/s')
             if transfer.get('eta') is not None:
                 details.append('剩余 ' + duration(transfer['eta']))
         elif working and stage in STAGES:
             details.append(STAGES[stage])
-        if not details:
-            details.append(self.workflow.status)
+        if working and counts['waiting']:
+            details.append(f"等待 {counts['waiting']} 项")
+        elif self.workflow.paused_jobs:
+            details.append('继续下载时将使用原来的画质和保存位置。')
         message = ' · '.join(details)
         self.detail.set_message(message)
         self.segments.show_parts((transfer.get('collector_segments') or ()) if downloading else ())
+        self.progress.setVisible(not self.segments.parts)
         self.pause.setText('继续下载' if self.workflow.paused_jobs and not self.workflow.running else '暂停')
         self.stop.setText('取消解析' if parsing and not working and not metadata and not self.workflow.paused_jobs else '停止任务')
         self._state_enabled(self.pause, self.workflow.can_pause, '当前没有可暂停或继续的下载。')
         self._state_enabled(self.stop, self.workflow.can_stop, '当前没有可停止的任务。')
         self.sync_notifications()
+

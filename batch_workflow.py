@@ -7,6 +7,7 @@ from security_logging import redact_sensitive
 
 STATUSES = {'downloaded': '已下载', 'metadata_saved': '信息已保存', 'failed': '失败',
             'skipped_archive': '已下载 · 跳过', 'missing_file': '原文件未找到',
+            'quality_pending': '待确认画质', 'quality_skipped': '画质已跳过',
             'duplicate': '重复链接', 'cancelled': '未执行', 'paused': '已暂停'}
 
 
@@ -22,6 +23,10 @@ class BatchWorkflow:
             message += f" · 已暂停 {counts['paused']} 个"
         if counts.get('missing_file', 0):
             message += f" · 原文件未找到 {counts['missing_file']} 个"
+        if counts.get('quality_skipped'):
+            message += f" · 画质不足跳过 {counts['quality_skipped']} 个"
+        if counts.get('quality_pending'):
+            message += f" · 待确认画质 {counts['quality_pending']} 个"
         return message
 
     def download_worker(self, jobs, settings, batch_id=None, *, download, collect_info):
@@ -30,6 +35,8 @@ class BatchWorkflow:
             batch_id = self._batch_counter
         counts = {}
         remaining = []
+        # A single retry batch may span several previous destinations and formats.
+        outputs = tuple(dict.fromkeys(str(job.get('_retry_settings', settings).output) for _, job in jobs))
         for index, (key, item) in enumerate(jobs):
             with self._queue_lock:
                 if key in self._removed_download_keys:
@@ -54,9 +61,10 @@ class BatchWorkflow:
                 event.update(index=index + 1, count=len(jobs), key=key)
                 self.events.put(('progress', event))
 
+            original = item.get('_retry_settings', settings)
             try:
-                request_settings = replace(settings, quality=item.get('quality', 'best'))
-                if settings.download:
+                request_settings = replace(original, quality=item.get('quality', 'best'))
+                if request_settings.download:
                     result = download(item['preview']['url'], request_settings, pause=self.pause, stop=self.stop,
                                           emit=self.log_event, progress_emit=progress)
                 else:
@@ -83,11 +91,12 @@ class BatchWorkflow:
                                                          'hint': redact_sensitive(error_hint(str(exc)))})))
                 self.events.put(('row_status', (key, '失败')))
             if index + 1 < len(jobs):
-                self.stop.wait(settings.interval)
+                self.stop.wait(original.interval)
         with self._queue_lock:
             self._active_download_key = None
         self.events.put(('batch_done', {'batch_id': batch_id, 'counts': counts, 'total': len(jobs),
-                                       'output': str(settings.output), 'stopped': self.stop.is_set(),
+                                       'output': outputs[0] if len(outputs) == 1 else str(settings.output),
+                                       'outputs': outputs, 'stopped': self.stop.is_set(),
                                        'mode': 'video' if settings.download else 'metadata',
                                        'paused': self.pause.is_set(), 'remaining': remaining, 'settings': settings}))
 

@@ -1,13 +1,18 @@
 """Detailed download queue for tasks submitted to the downloader."""
 from pathlib import Path
 
-from qt_collection import TasksPage, STAGES, button, duration, fraction, label, location, open_path, size
+from PySide6.QtWidgets import QComboBox
+
+from queue_store import FINISHED
+from qt_collection import ActionRows, TasksPage, STAGES, button, duration, fraction, label, location, open_path, size
 from qt_progress import TransferMeter
+from qt_monitor import SpeedChart
 
 
 class TransferPage(TasksPage):
     def __init__(self, shell, workflow, show_logs):
         super().__init__(shell, workflow, transfer=True)
+        self._groups = []
         self.setObjectName('queuePage')
         summary = self.section()
         self.transfer_title = label('下载队列为空', 'section')
@@ -17,28 +22,73 @@ class TransferPage(TasksPage):
         self.progress.setTextVisible(True)
         self.progress.setObjectName('transferProgress')
         self.segments = label()
-        for widget in (self.transfer_title, self.transfer_counts, self.transfer_detail, self.progress, self.segments):
+        self.speed_chart = SpeedChart(shell)
+        for widget in (self.transfer_title, self.transfer_counts, self.transfer_detail, self.progress,
+                       self.segments, self.speed_chart):
             summary.addWidget(widget)
         self.pause = button('暂停', workflow.request_pause)
         self.stop = button('取消批次', workflow.request_stop, 'danger')
-        self.actions_row(summary, self.pause, self.stop, button('日志', show_logs))
+        self.add_task = button('添加任务', self.focus_input, 'primary')
+        self.actions_row(summary, self.add_task, self.pause, self.stop, button('日志', show_logs))
+        self.storage_note = label()
+        summary.addWidget(self.storage_note)
         listing = self.section()
+        self.state_filter = QComboBox()
+        self.state_filter.setAccessibleName('按下载状态筛选')
+        for title, states in (('全部任务', None), ('等待与暂停', {'download_waiting', 'paused'}),
+                              ('正在下载', {'download_active'}), ('待确认画质', {'quality_pending'}),
+                              ('失败与缺失', {'failed', 'missing_file'}), ('已完成', FINISHED),
+                              ('取消与跳过', {'cancelled', 'quality_skipped'})):
+            self.state_filter.addItem(title, states)
+        self.state_filter.currentIndexChanged.connect(lambda: self.refresh())
+        self.moves = {action: button(title, lambda _, move=action: workflow.move_waiting(self.keys(), move))
+                      for action, title in (('first', '优先下载'), ('up', '上移'), ('down', '下移'))}
+        self.clear_completed = button('清除已完成', lambda: workflow.remove_downloads(workflow.completed_keys()),
+                                      'subtle')
+        self.actions_row(listing, self.state_filter, *self.moves.values(), self.clear_completed)
         listing.addWidget(self.empty)
         listing.addWidget(self.table)
         self.remove_button = button('移除所选', lambda: workflow.remove_downloads(self.keys()))
         self.open_button = button('打开文件', self.open_file)
         self.locate_button = button('打开目录', self.open_directory)
-        self.retry_button = button('重试下载', self.retry_download, 'primary')
+        self.retry_button = button('重试所选', self.retry_download)
+        self.retry_all_button = button('重试全部失败项', workflow.retry_all_failed)
         self.redownload_button = button('重新下载', self.redownload)
-        self.actions_row(listing, button('全选', self.table.selectAll), self.remove_button)
-        self.actions_row(listing, self.open_button, self.locate_button, self.retry_button, self.redownload_button)
+        self.actions_row(listing, button('全选', self.table.selectAll), self.remove_button,
+                         self.retry_button, self.retry_all_button, self.open_button, self.locate_button,
+                         self.redownload_button)
+        self.accept_quality = button('按可用画质下载', lambda: workflow.resolve_quality(self.keys(), True), 'primary')
+        self.skip_quality = button('跳过所选', lambda: workflow.resolve_quality(self.keys(), False))
+        self.actions_row(listing, self.accept_quality, self.skip_quality)
         self.result = label()
         listing.addWidget(self.result)
         self.layout_root.addStretch(1)
         self.resize_controls()
 
+    def actions_row(self, parent, *widgets):
+        actions = ActionRows(widgets)
+        self._groups.append(actions)
+        parent.addWidget(actions)
+        return actions
+
+    def resize_controls(self):
+        super().resize_controls()
+        px = self.shell.metrics.px
+        for layout in self._cards:
+            layout.setSpacing(px(7))
+            layout.setContentsMargins(px(14), px(11), px(14), px(11))
+        for group in self._groups:
+            group.set_spacing(px(6))
+
+    def focus_input(self):
+        self.shell.navigate('collect')
+        self.shell.collection.links.setFocus()
+        self.shell.collection.links.selectAll()
+
     def matching_rows(self):
-        return iter(self.records)
+        states = self.state_filter.currentData()
+        self.empty.setText('没有符合筛选条件的任务。' if states else '点击“添加任务”粘贴并解析视频链接。')
+        return (key for key, row in self.records.items() if not states or row['state'] in states)
 
     @property
     def records(self):
@@ -73,6 +123,7 @@ class TransferPage(TasksPage):
         state = current_download.get('state')
         stage = current.get('stage')
         downloading = state == 'download_active' and stage == 'downloading' and not workflow.stop.is_set()
+        self.speed_chart.refresh(workflow.speed_samples if workflow.speed_key in self.records else (), downloading)
         active_transfer = state in ('download_active', 'download_waiting')
         self.progress.setVisible(active_transfer or state == 'paused')
         progress = fraction(current.get('downloaded'), current.get('total'))
@@ -85,10 +136,11 @@ class TransferPage(TasksPage):
         if current_download:
             self.transfer_title.setText(self.title_for(current_download))
         else:
-            self.transfer_title.setText('本次下载记录' if self.records else '下载队列为空')
+            self.transfer_title.setText('队列概览' if self.records else '下载队列为空')
         self.transfer_title.setToolTip(self.transfer_title.text())
         stats = (('waiting', '等待'), ('active', '处理中'), ('paused', '暂停'),
-                 ('failed', '失败'), ('completed', '完成'), ('cancelled', '取消'))
+                 ('quality_pending', '待确认画质'), ('quality_skipped', '画质已跳过'),
+                 ('failed', '失败'), ('missing', '原文件未找到'), ('completed', '完成'), ('cancelled', '取消'))
         parts = [f'{label} {counts[key]}' for key, label in stats if counts[key]]
         self.transfer_counts.setText(f'共 {len(self.records)} 项' + (' · ' + ' · '.join(parts) if parts else ''))
         self.transfer_counts.setVisible(bool(self.records))
@@ -98,7 +150,7 @@ class TransferPage(TasksPage):
         elif state == 'download_active':
             detail[0] = STAGES.get(stage, detail[0])
         if active_transfer and current.get('index') and current.get('count'):
-            detail.append(f"本批次 {current['index']} / {current['count']}")
+            detail.append(f"队列进度 {current['index']} / {current['count']}")
         if downloading:
             detail.append(size(current.get('downloaded')) + ' / ' + size(current.get('total')))
             if current.get('speed') is not None:
@@ -107,13 +159,19 @@ class TransferPage(TasksPage):
                 detail.append('剩余 ' + duration(current['eta']))
         if active_transfer and current.get('detail'):
             detail.append(str(current['detail']))
-        self.transfer_detail.setText(' · '.join(detail) or (
-            '选中任务可查看详情。' if self.records else '提交视频下载后，这里会显示传输进度。'))
+        self.transfer_detail.setText(' · '.join(detail))
+        self.transfer_detail.setVisible(active_transfer)
         parts = (current.get('collector_segments') or []) if downloading else []
         parts = [fraction(part.get('downloaded'), part.get('total')) for part in parts]
         self.segments.setVisible(bool(parts))
         self.segments.setText('HTTP 分段  ' + ' · '.join(f'{part}%' if part is not None else '—' for part in parts))
         self.pause.setText('继续下载' if workflow.paused_jobs and not workflow.running else '暂停')
+        note = workflow.queue_warning
+        if not note and workflow.paused_jobs:
+            note = '可先调整顺序或追加视频，再继续下载。'
+        self.storage_note.setText(note)
+        self.storage_note.setVisible(bool(note))
+        self.enable(self.add_task, '' if workflow.can_preview else '请等待当前操作结束。')
         self.enable(self.pause, '' if workflow.can_pause else '当前没有可暂停或继续的下载。')
         self.enable(self.stop, '' if workflow.can_stop_download else '当前没有可取消的下载批次。')
 
@@ -123,13 +181,31 @@ class TransferPage(TasksPage):
         self.update_transfer()
         keys = self.keys()
         selected = keys[0] if len(keys) == 1 else None
+        for move, widget in self.moves.items():
+            self.enable(widget, '' if self.workflow._reordered(keys, move) else '请选择可调整顺序的等待或暂停任务。',
+                        '只调整待下载任务，不中断当前视频。')
+        finished = self.workflow.completed_keys()
+        self.enable(self.clear_completed, self.removable(finished) if finished else '没有已完成的任务。',
+                    '只移除已完成的队列记录，保留本地文件和下载历史。')
         self.enable(self.remove_button, self.removable(keys))
         record = self.selected_record()
         files, directory = location(record)
         self.enable(self.open_button, '' if files else '没有可打开的已下载视频。')
         self.enable(self.locate_button, '' if directory and Path(directory).is_dir() else '文件目录尚不可用。')
         self.enable(self.retry_button, self.workflow.retry_download_reason(selected))
-        self.enable(self.redownload_button, self.workflow.download_disabled_reason([selected] if selected else [], selection=True))
+        failed = len(self.workflow.failed_downloads())
+        reason = ('当前没有下载失败的任务。' if not failed else
+                  '请先结束当前操作，或继续已暂停的下载。' if not self.workflow.can_start else '')
+        self.enable(self.retry_all_button, reason, f'按原画质和保存位置重试 {failed} 个失败任务。')
+        pending = set(self.workflow.pending_quality())
+        chosen = pending.intersection(keys)
+        for widget in (self.accept_quality, self.skip_quality):
+            widget.setVisible(bool(pending))
+            self.enable(widget, '请选择待确认画质的任务。' if not chosen else
+                        '请等待本批任务结束。' if not self.workflow.can_start else '',
+                        f'只处理所选的 {len(chosen)} 个待确认任务。')
+        self.enable(self.redownload_button, '请先确认画质或跳过。' if chosen else
+                    self.workflow.download_disabled_reason([selected] if selected else [], selection=True, force=True))
         result = record.get('download_result') or {}
         parts = (result.get('error'), result.get('hint'), directory or record.get('target_root'))
         self.result.setText('\n'.join(dict.fromkeys(str(part) for part in parts if part)))
@@ -137,5 +213,6 @@ class TransferPage(TasksPage):
 
     def menu_commands(self):
         return [(widget.text(), widget.click, '' if widget.isEnabled() else widget.toolTip())
-                for widget in (self.pause, self.stop, self.open_button, self.locate_button,
-                               self.retry_button, self.redownload_button, self.remove_button)]
+                for widget in (self.pause, self.stop, *self.moves.values(), self.open_button, self.locate_button,
+                               self.accept_quality, self.skip_quality, self.retry_button, self.retry_all_button,
+                               self.redownload_button, self.remove_button) if not widget.isHidden()]

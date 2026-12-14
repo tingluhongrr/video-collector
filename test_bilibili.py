@@ -71,7 +71,7 @@ class BilibiliTests(unittest.TestCase):
         self.assertEqual(self.downloader.params['retries'], 3)
 
     def test_partial_download_resumes_on_backup_and_records_archive(self):
-        with tempfile.TemporaryDirectory(dir=c.ROOT / '.tmp') as temporary:
+        with tempfile.TemporaryDirectory(prefix='bili-resume-') as temporary:
             output = Path(temporary)
             source = output / 'source.mp4'
             ffmpeg = c.find_ffmpeg()

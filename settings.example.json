@@ -17,6 +17,11 @@
     "progress_collapsed": false
   },
   "completion_notifications": true,
+  "clipboard_links": false,
+  "tray_after_download": false,
+  "filename_template": "{title}",
+  "minimum_quality": 0,
+  "quality_policy": "skip",
   "output_directory": "",
   "history_directories": [],
   "history_data_directories": [],

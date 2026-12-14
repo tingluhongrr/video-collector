@@ -150,7 +150,8 @@ def folder_target(output, platform, info, day, retry_id='', suffix=''):
     identity = f"[{platform}_{safe_video_id(str(info['id']))}]"
     copy = f' [重下-{retry_id}]' if retry_id else ''
     directory = output / day / f'{truncate_filename(title, 40)} {identity}{copy}{suffix}'
-    return VideoTarget(directory, truncate_filename(title, filename_budget(directory)), day)
+    stem = filename_title(info.get('_collector_stem') or title)
+    return VideoTarget(directory, truncate_filename(stem, filename_budget(directory)), day)
 
 
 def _read_record(path):
@@ -257,7 +258,7 @@ def select_video_target(paths, platform, info, day, layout, retry_id=''):
         return candidate
 
     budget = filename_budget(output)
-    title = filename_title(info.get('title'))
+    title = filename_title(info.get('_collector_stem') or info.get('title'))
     copy = f' [重下-{retry_id}]' if retry_id else ''
     entries = {value.casefold() for path in output.iterdir() for value in (path.name, path.stem)}
     metadata = PathManager.legacy(output).metadata

@@ -88,6 +88,10 @@ def self_test(output):
                 window.navigate(page)
                 application.processEvents()
                 result['pages'][page] = window.stack.currentWidget().isVisible()
+            window.show_settings_category('plan')
+            application.processEvents()
+            result['download_plan'] = (window.settings_page.name_preview.text().endswith('.mp4')
+                                       and window.workflow.settings().minimum_quality == 0)
             window.show_download_settings()
             controls = {'create_video_folder': window.settings_page.create_video_folder,
                         'save_metadata': window.settings_page.save_metadata}
@@ -129,6 +133,25 @@ def self_test(output):
             window.download_strip.toggle.click()
             result['four_pane_layout'] = (all(size > 0 for size in window.collection.columns.sizes())
                                           and window.collection.vertical_split.sizes()[1] > 0)
+            result['desktop_controls'] = {
+                'navigation': list(window.nav_buttons) == ['collect', 'queue', 'history', 'logs', 'theme', 'settings', 'about'],
+                'retry': not window.transfer.retry_all_button.isEnabled(),
+                'clipboard_off': not window.settings_page.clipboard_links.isChecked() and not window.clipboard_offer.urls,
+                'tray_off': not window.settings_page.tray_after_download.isChecked(),
+                'speed': window.transfer.speed_chart.isHidden() and window.download_strip.speed_chart.isHidden(),
+                'space': bool(window.disk_space.text()),
+            }
+            from dataclasses import replace
+            from queue_store import QueueStore
+            queue_file = path / 'diagnostic-queue.sqlite3'
+            link = 'https://www.youtube.com/watch?v=BaW_jenozKc'
+            base = replace(window.workflow.settings(), download=True, quality='720')
+            row = dict(url=link, preview={'title': '队列自检', 'url': link}, quality='720',
+                       state='download_waiting')
+            QueueStore(queue_file).save({'example': row}, {'example': base})
+            opened = QueueStore(queue_file).load(base)
+            result['queue_persistence'] = (len(opened) == 1 and opened[0][1]['state'] == 'paused'
+                                           and opened[0][2].quality == '720' and opened[0][2].output == base.output)
             window.history.cancel_refresh()
             window.workflow.close()
             from PySide6.QtCore import QEventLoop, QTimer
@@ -143,10 +166,11 @@ def self_test(output):
         result['ok'] = (len(result['extractors']) == 3 and result['ejs']
                         and result['douyin_compatibility'] and result['bilibili_cdn_fallback']
                         and result['media_validation'] and result['version_labels'] and result['scale'] == 135
-                        and result['window_icon'] and all(result['pages'].values())
+                        and result['window_icon'] and all(result['pages'].values()) and result['download_plan']
+                        and result['queue_persistence']
                         and result['material_fallback'] and result['reduced_motion']
                         and result['icon_sidebar'] and result['collapsible_progress']
-                        and result['four_pane_layout']
+                        and result['four_pane_layout'] and all(result['desktop_controls'].values())
                         and (not managed or result['managed_storage'])
                         and file_management['defaults'] == {'create_video_folder': False, 'save_metadata': True}
                         and file_management['saved'] == file_management['forwarded']

@@ -10,7 +10,7 @@ import uuid
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
-    QLineEdit, QMessageBox, QPlainTextEdit,
+    QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
     QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
@@ -22,9 +22,11 @@ from log_ui import message_level
 from path_manager import PathLocator, PathManager
 from persistence import atomic_json
 from qt_collection import CollectionPage, button, card, label
+from qt_clipboard import ClipboardOffer
 from qt_progress import ProgressStrip
 from qt_transfer import TransferPage
 from qt_history import QtHistory, _read_hidden
+from qt_monitor import DiskSpace
 from qt_settings import QtSettings
 from qt_shell import GlassSurface, WorkbenchShell
 from qt_workflow import Workflow
@@ -73,6 +75,7 @@ class VideoWorkbench(WorkbenchShell):
             config = load_config(self.config_path)
         super().__init__(config, self._save)
         self.workflow = Workflow(config, cover_cache=cover_cache, paths=self.paths,
+                                 queue_path=legacy.download_queue if self.root_dir != ROOT else None,
                                  directory_busy=lambda: getattr(getattr(self, 'settings_page', None),
                                                                 'migration_busy', False))
         if not self.paths and self.root_dir != ROOT and not config.get('output_directory'):
@@ -85,12 +88,21 @@ class VideoWorkbench(WorkbenchShell):
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.tray.setToolTip('VideoCollector')
         self.tray.messageClicked.connect(self.raise_window)
+        self.tray.activated.connect(self.tray_activated)
+        self.tray_menu = QMenu(self)
+        self.tray_menu.addAction('显示主窗口', self.raise_window)
+        self.tray_menu.addAction('退出 VideoCollector', self.quit_from_tray)
+        self.tray.setContextMenu(self.tray_menu)
+        self._in_tray = False
         self.tray_timer = QTimer(self, interval=30000, singleShot=True)
-        self.tray_timer.timeout.connect(self.tray.hide)
+        self.tray_timer.timeout.connect(self.hide_notification_icon)
+        self.clipboard_offer = ClipboardOffer(self, self.workflow)
+        self.disk_space = DiskSpace(self, self.workflow)
         self.download_strip = ProgressStrip(self, self.workflow, lambda: self.navigate('queue'))
         self.download_strip.notifications_changed.connect(self.change_notifications)
         self.collection = CollectionPage(self, self.workflow, self.show_download_settings,
                                          progress_strip=self.download_strip)
+        self.disk_space.changed.connect(self.collection.update_plan)
         self.transfer = TransferPage(self, self.workflow, self.show_logs)
         self.settings_page = QtSettings(self, root_dir=self.root_dir, output_changed=self.change_output,
                                         check_updates=self.workflow.start_update, update_reason=self.history_busy_reason,
@@ -99,6 +111,9 @@ class VideoWorkbench(WorkbenchShell):
                                             'migrate_paths': self.migrate_directories,
                                             'migration_finished': self.finish_migration} if self.paths else {}))
         self.settings_page.file_preferences_changed.connect(self.collection.update_selection)
+        self.settings_page.plan_changed.connect(self.workflow.refresh_plan)
+        self.settings_page.general_changed.connect(self.general_changed)
+        self.settings_page.migration_busy_changed.connect(self.workflow.changed.emit)
         self.history = QtHistory(self, root_dir=self.root_dir, roots=self.history_roots,
                                  add_root=self.workflow.remember_directory, redownload=self.redownload_history,
                                  busy_reason=self.history_busy_reason,
@@ -109,18 +124,15 @@ class VideoWorkbench(WorkbenchShell):
         self.workflow.changed.connect(self.history.update_actions)
         self.workflow.changed.connect(self.settings_page.update_actions)
         self.set_page('collect', '视频采集', '', self.collection)
-        self.set_page('queue', '下载队列', '查看任务状态、传输进度与保存位置。', self.transfer)
+        self.set_page('queue', '下载队列', '可随时追加视频，调整等待顺序。未完成的任务会保留到下次启动。', self.transfer)
         self.set_page('history', '下载历史', '查找下载记录与本地视频。', self.history)
         self.set_page('settings', '设置', '管理外观、窗口、保存位置和站点连接。', self.settings_page)
         self.set_page('about', '关于', '', self.make_about_page())
         self.set_navigation_action('logs', self.show_logs)
-        self.set_navigation_action('sites', lambda: self.show_settings_category('sites'))
-        self.set_navigation_action('updates', lambda: self.show_settings_category('updates'))
-        self.set_navigation_action('check_updates', self.check_for_updates)
-        self.workflow.changed.connect(self.update_sidebar_actions)
-        self.update_sidebar_actions()
         self.page_changed.connect(self.page_selected)
         self.set_status(self.workflow.status)
+        if self.workflow.paused_jobs or self.workflow.pending_quality():
+            self.navigate('queue')
         self.poll_timer = QTimer(self, interval=80)
         self.poll_timer.timeout.connect(self.poll)
         self.poll_timer.start()
@@ -137,7 +149,7 @@ class VideoWorkbench(WorkbenchShell):
         info = label('作者 汀鹭鸿\n支持哔哩哔哩、YouTube 和抖音的视频采集和视频信息整理。\n许可为 LicenseRef-VideoCollector-NonCommercial-1.0。')
         for widget in (self.about_version, info, self.component_version):
             body.addWidget(widget)
-        body.addWidget(button('组件更新与站点设置', lambda: self.navigate('settings')), 0, Qt.AlignmentFlag.AlignLeft)
+        body.addWidget(button('组件更新', lambda: self.show_settings_category('updates')), 0, Qt.AlignmentFlag.AlignLeft)
 
         def arrange():
             px = self.metrics.px
@@ -168,20 +180,12 @@ class VideoWorkbench(WorkbenchShell):
         self.show_settings_category('download')
 
     def change_notifications(self, enabled):
-        self.config['completion_notifications'] = enabled
-        self._save()
-        self.settings_page._sync_notifications()
+        self.settings_page.notifications.setChecked(enabled)
+        self.download_strip.sync_notifications()
 
-    def check_for_updates(self):
-        if self.workflow.can_start:
-            self.workflow.start_update()
-        else:
-            self.set_status(self.history_busy_reason())
-
-    def update_sidebar_actions(self):
-        update = self.nav_buttons['check_updates']
-        update.setEnabled(self.workflow.can_start)
-        update.setToolTip('检查更新' if update.isEnabled() else self.history_busy_reason())
+    def general_changed(self, key, enabled):
+        if key == 'clipboard_links':
+            self.clipboard_offer.listen(enabled)
 
     def change_output(self, path):
         if self.paths:
@@ -240,7 +244,8 @@ class VideoWorkbench(WorkbenchShell):
         self.settings_page.refresh_directories()
         if self.active_page == 'history':
             self.history.refresh()
-        self.set_status('目录设置已保存。')
+        self.set_status(self.workflow.status if self.workflow.restored_count or self.workflow.queue_warning
+                        else '目录设置已保存。')
         return True
 
     def migrate_directories(self, source):
@@ -390,23 +395,91 @@ class VideoWorkbench(WorkbenchShell):
         animation.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def raise_window(self):
+        if self._is_closing:
+            return
         if self.isMinimized():
-            self.showNormal()
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
         self.raise_()
         self.activateWindow()
+        if self._in_tray:
+            self._in_tray = False
+            self.tray.hide()
+
+    def tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.raise_window()
+
+    def hide_notification_icon(self):
+        if not self._in_tray:
+            self.tray.hide()
+
+    def quit_from_tray(self):
+        self.raise_window()
+        self.close()
+
+    def minimize_after_download(self, batch):
+        counts = batch.get('counts', {})
+        if (not self.config.get('tray_after_download') or batch.get('mode') != 'video'
+                or self.workflow.preview_busy or self.workflow.queue_warning
+                or any(item.get('added_during_download') and key not in self.workflow.downloads
+                       for key, item in self.workflow.items.items())
+                or self.workflow.pending_quality()
+                or batch.get('stopped') or batch.get('paused') or not counts.get('downloaded')
+                or any(v for k, v in counts.items() if k not in ('downloaded', 'skipped_archive', 'duplicate'))
+                or QApplication.activeModalWidget() is not None or self._logs_dialog is not None):
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable() or self.tray.icon().isNull():
+            self.set_status('系统托盘不可用，已保留主窗口。')
+            return
+        self.tray_timer.stop()
+        self.tray.show()
+        if self.tray.isVisible():
+            self._in_tray = True
+            self.hide()
 
     def batch_finished(self, batch):
         if not self._is_closing and self.active_page == 'history':
             self.history.refresh()
-        if batch.get('paused') or self._is_closing or not self.config.get('completion_notifications', True):
+        if self._is_closing:
+            return
+        if batch.get('paused'):
+            self.set_status('任务已暂停，已下载的内容会保留。')
+            return
+        paths = batch.get('outputs', ())
+        location = batch['output'] if len(paths) <= 1 else f'{len(paths)} 个目录，可在下载队列查看'
+        if batch['counts'].get('quality_pending'):
+            self.set_status('有视频未达到最低画质，请在下载队列选择按可用画质下载或跳过。')
+            self.navigate('queue')
+            self.transfer.state_filter.setCurrentIndex(0)
+            self.transfer.refresh()
+            pending = self.workflow.pending_quality()
+            if pending and pending[0] in self.transfer._rows:
+                self.transfer.table.selectRow(self.transfer._rows.index(pending[0]))
+        elif batch['counts'].get('failed'):
+            self.set_status('可在下载队列查看错误原因并重试。' if batch.get('mode') == 'video'
+                            else '请在运行日志中查看信息保存失败的原因。')
+        elif batch.get('stopped'):
+            self.set_status('任务已停止，未完成的文件已保留。')
+        elif batch['counts'].get('missing_file'):
+            self.set_status('原文件未找到，可选择对应任务重新下载。')
+        elif batch['counts'].get('quality_skipped'):
+            self.set_status('有视频未达到最低画质，已跳过。详情可在下载队列查看。')
+        elif batch.get('mode') == 'video':
+            self.set_status('保存位置  ' + location)
+        else:
+            self.set_status('已处理视频信息，可在数据目录查看任务报告。')
+        self.minimize_after_download(batch)
+        if not self.config.get('completion_notifications', True):
             return
         title = '任务已取消' if batch.get('stopped') else '视频采集任务结果'
-        message = self.workflow.status + '\n保存位置 ' + batch['output']
+        message = self.workflow.status + '\n保存位置 ' + location
         if QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages():
             self.tray.show()
             self.tray.showMessage(title, message)
-            self.tray_timer.start()
-        else:
+            if not self._in_tray:
+                self.tray_timer.start()
+        elif not self._in_tray:
             notice = QMessageBox(QMessageBox.Icon.Information, title, message,
                                  QMessageBox.StandardButton.Ok, self)
             notice.setModal(False)
@@ -419,14 +492,21 @@ class VideoWorkbench(WorkbenchShell):
     def closeEvent(self, event):
         if not self._is_closing:
             if self.workflow.running and self.workflow.task_kind in ('download', 'metadata'):
+                message = ('退出会暂停下载并保留队列，下次启动可继续。' if self.workflow.task_kind == 'download'
+                           else '退出将停止本次信息保存，已保存的信息会保留。')
+                if self.workflow.queue_warning:
+                    message = self.workflow.queue_warning + ' 仍要退出吗？'
                 answer = QMessageBox.question(self, '退出 VideoCollector',
-                                              '当前正在处理视频。退出会取消这批任务，未完成文件会保留以便续传。',
+                                              message,
                                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                               QMessageBox.StandardButton.No)
                 if answer != QMessageBox.StandardButton.Yes:
                     event.ignore()
                     return
             self._is_closing = True
+            self.clipboard_offer.listen(False)
+            self.disk_space.timer.stop()
+            self.tray_timer.stop()
             self.history.cancel_refresh()
             self.workflow.close()
         if not self.workers_done():

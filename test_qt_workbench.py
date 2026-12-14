@@ -12,7 +12,7 @@ from unittest.mock import patch
 from PIL import Image
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMenuBar
+from PySide6.QtWidgets import QMenuBar, QSystemTrayIcon
 from yt_dlp import YoutubeDL
 
 import collector
@@ -59,6 +59,136 @@ class WorkbenchTests(unittest.TestCase):
                 return
             QTest.qWait(15)
         self.fail('workbench condition timed out')
+
+    def test_live_append_filter_priority_and_paused_reopen(self):
+        from test_live_queue import entry, report, URLS
+
+        def transfer(*args, stop, **kwargs):
+            stop.wait(12)
+            return report('paused')
+
+        def preview(url, *args, **kwargs):
+            return dict(entry(URLS.index(url))['preview'], thumbnail=None)
+
+        w = self.window
+        flow, view, page = w.workflow, w.collection, w.transfer
+        flow.items['first'] = entry(0)
+        flow.changed.emit()
+        with patch('qt_workflow.run_download', side_effect=transfer) as worker, \
+                patch('qt_workflow.preview_video', side_effect=preview):
+            view.all_button.click()
+            self.until(lambda: worker.called and flow.downloads['first']['state'] == 'download_active')
+            w.navigate('queue')
+            page.add_task.click()
+            self.assertEqual(w.active_page, 'collect')
+            self.assertTrue(view.parse.isEnabled())
+            view.links.setPlainText(URLS[1] + '\n' + URLS[2])
+            view.parse.click()
+            self.until(lambda: len(flow.items) == 3 and all(row.get('preview') for row in flow.items.values()))
+            self.assertEqual(len(flow.downloads), 1)
+            self.assertEqual(view.all_button.text(), '全部追加')
+            view.all_button.click()
+            self.assertEqual(len(flow.downloads), 3)
+            self.assertFalse(view.all_button.isEnabled())
+            w.navigate('queue')
+            page.state_filter.setCurrentIndex(1)
+            self.assertEqual(page.table.rowCount(), 2)
+            page.table.selectRow(1)
+            page.moves['first'].click()
+            self.assertEqual([flow.downloads[k]['url'] for k in flow.waiting_keys()], [URLS[2], URLS[1]])
+            page.pause.click()
+            self.until(lambda: not flow.running)
+            self.assertEqual(page.table.rowCount(), 3)
+            flow.close()
+            reopened = VideoWorkbench(root_dir=self.directory, config=self.config,
+                                      cover_cache=CoverCache(self.directory / 'covers'))
+            self.addCleanup(reopened.deleteLater)
+            self.addCleanup(reopened.close)
+            self.assertEqual(reopened.active_page, 'queue')
+            self.assertEqual(reopened.transfer.pause.text(), '继续下载')
+            self.assertEqual(reopened.workflow.restored_count, 3)
+            self.assertFalse(reopened.workflow.running)
+            self.assertEqual(worker.call_count, 1)
+
+    def test_plan_tab_preview_persistence_and_estimate_scope(self):
+        window, page = self.window, self.window.settings_page
+        flow, view = window.workflow, window.collection
+        window.show_settings_category('plan')
+        self.assertIn('示例预览', page.name_preview.text())
+        self.assertFalse(page.quality_policy.isEnabled())
+        page._set_choice(page.name_preset, '')
+        page.name_template.setText('../{title}')
+        self.assertFalse(page.save())
+        self.assertEqual(flow.settings().filename_template, '{title}')
+        page.name_template.setText('{author} - {title} [{quality}{fps}]')
+        self.assertIn('4K60FPS', page.name_preview.text())
+        page._set_choice(page.minimum_quality, 1080)
+        page._set_choice(page.quality_policy, 'ask')
+        self.assertTrue(page.quality_policy.isEnabled())
+        self.assertTrue(page.save())
+        self.assertEqual(load_config(window.config_path)['minimum_quality'], 1080)
+        self.assertEqual(flow.settings().quality_policy, 'ask')
+        window.navigate('collect')
+        for key, height in (('a', 1080), ('b', 720)):
+            fmt = {'height': height, 'width': 1920, 'fps': 30, 'bytes': 2**20, 'transcode': True}
+            flow.items[key] = {'url': URL, 'quality': 'best', 'preview': {
+                'url': URL, 'title': key, 'uploader': '作者', 'plans': {'editing': [fmt]},
+                'qualities': [dict(fmt, label=str(height))]}}
+        flow.changed.emit()
+        view.table.selectRow(0)
+        self.assertIn('作者 - a [1080p30FPS].mp4', view.filename_preview.text())
+        self.assertIn('约 1.0 MB', view.download.toolTip())
+        self.assertIn('预计转码 1 项', view.plan_summary.toolTip())
+        self.assertIn('1 项待确认', view.all_button.toolTip())
+        with patch.object(window.disk_space, 'available', return_value=100):
+            view.update_plan()
+            self.assertIn('空间可能不足', view.plan_summary.toolTip())
+        for item in flow.items.values():
+            item['download_result'] = {'status': 'downloaded', 'confirmed_files': ['作者 - a [2].mp4']}
+        view.update_plan()
+        self.assertTrue(view.plan_summary.isHidden())
+        self.assertEqual(view.filename_preview.text(), '已保存  作者 - a [2].mp4')
+        view.mode.setCurrentIndex(1)
+        self.assertTrue(view.plan_summary.isHidden())
+        self.assertTrue(view.filename_preview.isHidden())
+
+    def test_pending_quality_decision_keeps_window_open_and_continues_queue(self):
+        window, flow = self.window, self.window.workflow
+        self.config.update(minimum_quality=1080, quality_policy='ask', tray_after_download=True)
+        for key in ('low', 'other'):
+            flow.items[key] = {'url': URL, 'preview': {'url': URL, 'title': key}}
+        def result(status):
+            return {'counts': {status: 1}, 'items': [{'status': status, 'hint': '720p'}]}
+        with patch('qt_workflow.run_download', side_effect=[result('quality_pending'), result('downloaded')]):
+            self.assertTrue(flow.start_download(list(flow.items)))
+            self.until(lambda: not flow.running)
+        self.assertTrue(window.isVisible())
+        self.assertEqual(window.active_page, 'queue')
+        self.assertEqual(flow.downloads['other']['state'], 'downloaded')
+        self.assertEqual(window.transfer.keys(), ['low'])
+        self.assertEqual(flow.failed_downloads(), [])
+        self.assertTrue(window.transfer.skip_quality.isEnabled())
+        window.transfer.skip_quality.click()
+        self.assertEqual(flow.downloads['low']['state'], 'quality_skipped')
+        self.assertNotIn('待确认画质', window.download_strip.heading.toolTip())
+        self.assertTrue(window.transfer.accept_quality.isHidden())
+
+    def test_compact_layout_keeps_plan_and_download_actions_accessible(self):
+        window, view = self.window, self.window.collection
+        window.apply_window_preset('small')
+        window.config['appearance']['scale'] = 135
+        window.apply_appearance()
+        self.until(view.compact_tabs.isVisible)
+        for index, pane in enumerate((view.settings_view, view.preview_view, view.detail_view)):
+            view.compact_tabs.setCurrentIndex(index)
+            self.until(pane.isVisible)
+            self.assertTrue(view.download.isVisible())
+            self.assertLess(view.footer.geometry().bottom(), view.right_pane.height())
+        window.config['appearance']['scale'] = 100
+        window.apply_appearance()
+        window.apply_window_preset('standard')
+        self.until(view.compact_tabs.isHidden)
+        self.assertTrue(view.preview_view.isVisible() and view.detail_view.isVisible() and view.settings_view.isVisible())
 
     def test_pages_appearance_geometry_and_preferences(self):
         original = self.window.size()
@@ -179,6 +309,8 @@ class WorkbenchTests(unittest.TestCase):
         self.application.processEvents()
         QTest.keyClick(page.links, Qt.Key.Key_S,
                        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        # Qt 6.8 leaves a synthetic Shift modifier active after this chord.
+        QTest.keyRelease(page.links, Qt.Key.Key_Shift)
         self.assertTrue(layout['sidebar_collapsed'])
         self.assertEqual(tuple(window.nav_buttons.values()), original_buttons)
         window.sidebar_toggle.click()
@@ -211,13 +343,184 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(reopened.config['layout'], DEFAULT_LAYOUT)
         self.assertEqual(reopened.config['output_directory'], self.config['output_directory'])
 
+    def test_clipboard_requires_explicit_opt_in_and_acceptance(self):
+        w = self.window
+        offer, settings = w.clipboard_offer, w.settings_page
+        self.assertFalse(offer._listening)
+        self.assertFalse(settings.clipboard_links.isChecked())
+        offer.offer(URL)
+        self.assertFalse(offer.urls)
+        w.show_settings_category('general')
+        settings.clipboard_links.click()
+        self.assertTrue(load_config(w.config_path)['clipboard_links'])
+        self.assertFalse(offer.urls)
+        w.collection.links.setPlainText('我的草稿')
+        text = '分享 https://youtu.be/BaW_jenozKc\n' + URL + '\nhttps://invalid.test/user?other=private'
+        with patch.object(w.workflow, 'start_preview') as start:
+            with patch('qt_clipboard.QApplication.clipboard') as source:
+                source.return_value.mimeData.return_value.text.return_value = text
+                offer._schedule()
+                self.until(offer.isVisible)
+            self.assertEqual(offer.urls, (URL,))
+            start.assert_not_called()
+            w.workflow.running = True
+            offer.refresh()
+            self.assertFalse(offer.add.isEnabled())
+            w.workflow.running = False
+            offer.refresh()
+            offer.add.click()
+            start.assert_called_once_with(URL, automatic=True)
+            self.assertEqual(w.collection.links.toPlainText(), '我的草稿')
+            self.assertFalse(offer.isVisible())
+            self.assertEqual(w.active_page, 'collect')
+            self.assertFalse(w.workflow.downloads)
+            w.workflow.items['existing'] = {'url': URL}
+            offer.offer(text)
+            self.assertFalse(offer.urls)
+            offer.offer('https://not-supported.test/video/1234')
+            self.assertFalse(offer.urls)
+            offer.offer('https://www.douyin.com/video/123456')
+            offer.dismiss.click()
+            self.assertFalse(offer.urls)
+            offer.offer('BV1nx411u79K')
+            self.assertTrue(offer.urls)
+            settings.clipboard_links.click()
+            self.assertFalse(offer.urls)
+            self.assertFalse(offer._listening)
+            self.assertFalse(load_config(w.config_path)['clipboard_links'])
+
+    def test_general_switches_rollback_and_tray_persistence(self):
+        w = self.window
+        w.show_settings_category('general')
+        page = w.settings_page
+        self.assertFalse(page.tray_after_download.isChecked())
+        with patch.object(w, 'save_preferences', return_value=False):
+            page.clipboard_links.click()
+            self.assertFalse(page.clipboard_links.isChecked())
+            self.assertFalse(w.clipboard_offer._listening)
+            w.download_strip.notifications.click()
+            self.assertFalse(w.download_strip.notifications.isChecked())
+        page.tray_after_download.click()
+        self.assertTrue(load_config(w.config_path)['tray_after_download'])
+        page.notifications.click()
+        self.assertTrue(w.download_strip.notifications.isChecked())
+        w.download_strip.notifications.click()
+        self.assertFalse(page.notifications.isChecked())
+        self.assertFalse(load_config(w.config_path)['completion_notifications'])
+
+    def test_tray_only_hides_successful_video_batches_and_restores_without_notification(self):
+        w = self.window
+        w.config['tray_after_download'] = True
+        batch = {'mode': 'video', 'counts': {'downloaded': 1}, 'output': str(self.directory)}
+        with patch('qt_app.QSystemTrayIcon.isSystemTrayAvailable', return_value=False):
+            w.batch_finished(batch)
+            self.assertTrue(w.isVisible())
+            self.assertIn('托盘不可用', w.status_label.toolTip())
+        with patch('qt_app.QSystemTrayIcon.isSystemTrayAvailable', return_value=True):
+            for changes in ({'mode': 'metadata'}, {'stopped': True}, {'paused': True},
+                            {'counts': {'downloaded': 1, 'failed': 1}}, {'counts': {'skipped_archive': 1}},
+                            {'counts': {'downloaded': 1, 'cancelled': 1}}):
+                w.batch_finished({**batch, **changes})
+                self.assertTrue(w.isVisible())
+            w.tray_timer.start()
+            w.batch_finished(batch)
+            self.assertFalse(w.isVisible())
+            self.assertTrue(w.tray.isVisible())
+            self.assertFalse(w.tray_timer.isActive())
+            w.hide_notification_icon()
+            self.assertTrue(w.tray.isVisible())
+            w.tray.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+            self.assertTrue(w.isVisible())
+            self.assertFalse(w.tray.isVisible())
+            w.minimize_after_download(batch)
+            w.tray_menu.actions()[0].trigger()
+            self.assertTrue(w.isVisible())
+            self.assertFalse(w.tray.isVisible())
+
+    def test_queue_retry_button_and_unique_batch_message(self):
+        w = self.window
+        flow = w.workflow
+        page = w.transfer
+        w.navigate('queue')
+        self.assertFalse(page.retry_all_button.isEnabled())
+        flow.items['one'] = {'url': URL, 'preview': {'url': URL, 'title': '示例'}}
+        failure = {'counts': {'failed': 1}, 'items': [{'status': 'failed', 'error': 'timeout'}]}
+        success = {'counts': {'downloaded': 1}, 'items': [{'status': 'downloaded'}]}
+        with patch('qt_workflow.run_download', side_effect=[failure, success]):
+            flow.start_download(['one'])
+            self.until(lambda: not flow.running)
+            page.table.clearSelection()
+            self.assertTrue(page.retry_all_button.isEnabled())
+            page.retry_all_button.click()
+            self.assertFalse(page.retry_all_button.isEnabled())
+            self.until(lambda: not flow.running)
+        w.navigate('collect')
+        self.assertEqual(w.download_strip.heading.toolTip(), flow.status)
+        self.assertEqual(w.download_strip.detail.toolTip(), '')
+        self.assertNotIn(flow.status, w.status_label.toolTip())
+        self.assertEqual(w.download_strip.progress.value(), 100)
+        self.assertFalse(page.retry_all_button.isEnabled())
+
+    def test_disk_and_chart_handle_low_space_unknown_and_real_samples(self):
+        w = self.window
+        self.until(lambda: w.disk_space.free is not None)
+        disk = w.disk_space
+        disk.timer.stop()
+        self.assertIn(str(w.workflow.output), disk.toolTip())
+        disk.free = 512 * 1024 * 1024
+        disk.render_space()
+        self.assertIn('空间偏低', disk.text())
+        disk.free = None
+        disk.render_space()
+        self.assertIn('—', disk.text())
+        self.assertNotIn('偏低', disk.text())
+        chart = w.transfer.speed_chart
+        w.navigate('queue')
+        chart.refresh([(0, 500), (1, 1200), (1.6, 800), (5, 1024)], True)
+        self.application.processEvents()
+        self.assertTrue(chart.isVisible())
+        self.assertEqual(chart.peak, 1200)
+        self.assertFalse(chart.grab().isNull())
+        chart.refresh([], False)
+        self.assertTrue(chart.isHidden())
+
+    def test_segment_progress_replaces_meter_and_preserves_control_height(self):
+        w = self.window
+        strip, flow = w.download_strip, w.workflow
+        flow.items['one'] = {'url': URL, 'preview': {'url': URL, 'title': '分段测试'}}
+        flow.downloads['one'] = dict(flow.items['one'], state='download_active', status='下载中')
+        flow.running, flow.task_kind = True, 'download'
+        try:
+            for parts in ([{'downloaded': 3, 'total': 5}] * 4, []):
+                flow._handle_progress({'key': 'one', 'stage': 'downloading', 'speed': 1024,
+                                       'downloaded': 12, 'total': 20, 'collector_segments': parts})
+                flow.changed.emit()
+                QTest.qWait(50)
+                self.assertEqual(strip.segments.isVisible(), bool(parts))
+                self.assertEqual(strip.progress.isVisible(), not parts)
+                self.assertTrue(strip.speed_chart.isVisible())
+                self.assertEqual(strip.scroll.verticalScrollBar().maximum(), 0)
+        finally:
+            flow.running, flow.task_kind = False, None
+
+    def test_general_preferences_reject_malformed_legacy_flags(self):
+        path = self.directory / 'legacy.json'
+        path.write_text('{"clipboard_links":"yes", "tray_after_download":1}', encoding='utf-8')
+        cfg = load_config(path)
+        self.assertFalse(cfg['clipboard_links'])
+        self.assertFalse(cfg['tray_after_download'])
+
     def test_existing_navigation_and_preview_playback_routes(self):
         window = self.window
-        window.nav_buttons['sites'].click()
+        self.assertEqual(tuple(window.nav_buttons), ('collect', 'queue', 'history', 'logs', 'theme', 'settings', 'about'))
+        window.nav_buttons['settings'].click()
         self.assertEqual(window.active_page, 'settings')
-        self.assertEqual(window.settings_page.tabs.tabData(window.settings_page.tabs.currentIndex()), 'sites')
-        window.nav_buttons['updates'].click()
-        self.assertEqual(window.settings_page.tabs.tabData(window.settings_page.tabs.currentIndex()), 'updates')
+        page = window.settings_page
+        for key in ('sites', 'updates'):
+            self.assertTrue(page.select_category(key))
+            self.assertEqual(page.tabs.tabData(page.tabs.currentIndex()), key)
+            self.assertTrue(page._pages[key].isVisible())
+        self.assertTrue(page.update_button.isVisible())
         window.nav_buttons['logs'].click()
         self.assertTrue(window._logs_dialog.isVisible())
         window._logs_dialog.close()

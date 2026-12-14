@@ -16,6 +16,14 @@ class VideoDownloader(YoutubeDL):
         self.add_info_extractor(DouyinIE())
         self.add_info_extractor(BiliBiliIE())
 
+    def process_info(self, info_dict):
+        # At this point yt-dlp has chosen the actual stream pair, but has
+        # neither prepared a filename nor started transferring media.
+        prepare = self.params.get('collector_before_transfer')
+        if prepare:
+            prepare(info_dict)
+        return super().process_info(info_dict)
+
     @staticmethod
     def _retry_node(error):
         if isinstance(error, HTTPError):

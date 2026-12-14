@@ -115,7 +115,7 @@ Filename: "{app}\{#AppExeName}"; Description: "启动{#AppName}"; WorkingDir: "{
 
 ; 不递归删除安装目录，卸载仅移除上面登记的程序文件和快捷方式。
 
-#if Defined(RuntimeDir) && (AppVersion == "1.3.1" || AppVersion == "1.3.2" || AppVersion == "1.3.3")
+#if Defined(RuntimeDir) && (AppVersion == "1.3.1" || AppVersion == "1.3.2" || AppVersion == "1.3.3" || AppVersion == "1.3.4" || AppVersion == "1.3.5" || AppVersion == "1.4.0")
 [Code]
 function RuntimeAttributes(FileName: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';

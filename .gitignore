@@ -10,6 +10,7 @@ dist/
 releases/
 *.spec
 settings.json
+download-queue.sqlite3*
 cookies/
 updates/
 cli.log

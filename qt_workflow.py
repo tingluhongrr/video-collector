@@ -1,6 +1,7 @@
 """Desktop workflow with no widget access from background threads."""
 
 import copy
+import math
 import os
 import queue
 import threading
@@ -20,6 +21,9 @@ from collector import (
 )
 from cover_cache import CoverCache, video_identity
 from download_task import run_download
+from download_plan import preferences, resolution
+from live_queue import LiveQueue
+from queue_store import ACTIVE
 from preview_tasks import PreviewScheduler
 from preview_workflow import fetch_preview_cover, fetch_preview_info, missing_preview_fields
 from security_logging import redact_sensitive
@@ -28,8 +32,9 @@ from updater import update_latest
 
 
 DOWNLOAD_CATEGORIES = {
+    'quality_skipped': 'quality_skipped', 'quality_pending': 'quality_pending',
     'download_waiting': 'waiting', 'download_active': 'active', 'paused': 'paused',
-    'failed': 'failed', 'missing_file': 'failed', 'downloaded': 'completed',
+    'failed': 'failed', 'missing_file': 'missing', 'downloaded': 'completed',
     'skipped_archive': 'completed', 'duplicate': 'completed', 'cancelled': 'cancelled',
 }
 METADATA_DISABLED_REASON = '请在“下载文件管理”中开启“保存视频元数据”后再保存信息。'
@@ -53,8 +58,8 @@ class Signal:
             callback(*args)
 
 
-class Workflow(BatchWorkflow):
-    def __init__(self, config, cover_cache=None, *, paths=None, directory_busy=lambda: False):
+class Workflow(LiveQueue, BatchWorkflow):
+    def __init__(self, config, cover_cache=None, *, paths=None, directory_busy=lambda: False, queue_path=None):
         self.config = config
         self.paths = paths
         self.directory_busy = directory_busy
@@ -65,6 +70,8 @@ class Workflow(BatchWorkflow):
         self._download_requests = {}
         self.logs = deque(maxlen=1500)
         self.progress = {}
+        self.speed_samples = deque(maxlen=301)
+        self._speed_key = None
         self.status = UPDATE_NOTICE or '准备好了，添加链接即可开始。'
         self.running, self.task_kind = False, None
         self.paused_jobs, self.paused_settings = [], None
@@ -87,6 +94,8 @@ class Workflow(BatchWorkflow):
         self.batch_finished = Signal()
         self.update_finished = Signal()
         self.directory_changed = Signal()
+        self.preview_added = Signal()
+        self._open_queue(paths.download_queue if paths else queue_path)
 
     @property
     def can_start(self):
@@ -118,6 +127,10 @@ class Workflow(BatchWorkflow):
             if category := DOWNLOAD_CATEGORIES.get(row['state']):
                 counts[category] += 1
         return counts
+
+    @property
+    def speed_key(self):
+        return self._speed_key
 
     @property
     def preview_busy(self):
@@ -156,13 +169,24 @@ class Workflow(BatchWorkflow):
                         data_directory=self.paths.data_dir if self.paths else None,
                         legacy_video_directories=tuple(self.config.get('history_directories', ())),
                         history_data_directories=tuple(self.config.get('history_data_directories', ())),
-                        **download_file_preferences(self.config))
+                        **download_file_preferences(self.config), **preferences(self.config))
 
     def set_paths(self, paths):
+        switching = self.paths is not None and self.paths.data_dir != paths.data_dir
+        if switching and (self.running or self.paused_jobs):
+            raise ValueError('请先完成或取消当前下载队列。')
         if self._own_cover_cache and self.paths.data_dir != paths.data_dir:
             self._cover_cache = CoverCache(paths.cache / 'covers')
         self.paths = paths
         self.output = str(paths.video_dir)
+        if switching:
+            for key in self.downloads:
+                self._cancel_preview_item(key)
+                self.items.pop(key, None)
+            self.downloads.clear()
+            self._download_requests.clear()
+            self._open_queue(paths.download_queue)
+            self.changed.emit()
 
     def history_roots(self):
         return list(dict.fromkeys([str(self.output).strip() or str(DEFAULT_OUTPUT),
@@ -205,7 +229,7 @@ class Workflow(BatchWorkflow):
             self._set_download_status(key, status, state)
 
     def start_preview(self, text, *, automatic=False):
-        if not self.can_start:
+        if not self.can_preview:
             return []
         try:
             settings = self.settings()
@@ -225,7 +249,8 @@ class Workflow(BatchWorkflow):
             key = existing.get(url)
             if key:
                 item = self.items[key]
-                if (item.get('info_pending') or item.get('preview') and not self.missing_preview_fields(item['preview'])
+                if (key in self.downloads or item.get('info_pending')
+                        or item.get('preview') and not self.missing_preview_fields(item['preview'])
                         or any(job_key == key for job_key, _ in jobs)):
                     duplicate_count += 1
                     continue
@@ -250,6 +275,10 @@ class Workflow(BatchWorkflow):
             self.set_status('请检查队列中的无效链接。')
         if jobs or errors and not automatic:
             self.changed.emit()
+        if jobs and self.queue_open:
+            for key, _ in jobs:
+                self.items[key]['added_during_download'] = True
+            self.preview_added.emit([key for key, _ in jobs])
         return [key for key, _ in jobs]
 
     def _scheduler(self):
@@ -322,7 +351,7 @@ class Workflow(BatchWorkflow):
     def _retry_jobs(self, keys, *, refresh):
         for key in keys:
             item = self.items.get(key)
-            if not item:
+            if not item or self.downloads.get(key, {}).get('state') in ACTIVE:
                 continue
             preview = item.get('preview')
             if not refresh and (item.get('info_pending') or preview and not self.missing_preview_fields(preview)):
@@ -332,10 +361,10 @@ class Workflow(BatchWorkflow):
                 yield key, urls[0]
 
     def can_retry_preview(self, keys, *, refresh=False):
-        return self.can_start and next(self._retry_jobs(keys, refresh=refresh), None) is not None
+        return self.can_preview and next(self._retry_jobs(keys, refresh=refresh), None) is not None
 
     def _retry_info(self, keys, *, refresh):
-        if not self.can_start:
+        if not self.can_preview:
             return
         try:
             settings = self.settings()
@@ -414,7 +443,7 @@ class Workflow(BatchWorkflow):
     def _update_preview_status(self, key):
         item = self.items[key]
         if (item.get('download_result') or item.get('state') in
-                ('download_waiting', 'download_active', 'metadata_waiting', 'metadata_active')):
+                ('download_waiting', 'download_active', 'paused', 'metadata_waiting', 'metadata_active')):
             return
         text = item.get('parse_state', '等待解析')
         if item.get('duplicate_of'):
@@ -449,9 +478,8 @@ class Workflow(BatchWorkflow):
         data['qualities'] = [q for q in data.get('qualities') or []
                              if isinstance(q, dict) and type(q.get('height')) is int and q['height'] > 0
                              and isinstance(q.get('label'), str)]
-        heights = [q['height'] for q in data['qualities'] if q['height'] <= 1080]
-        if not previous:
-            item['quality'] = str(max(heights)) if heights else 'best'
+        if not previous or not item.get('manual_quality'):
+            item['quality'] = self.default_quality(data)
         item.pop('error', None)
         item.update(preview=data, info_pending=False, info_cancelled=False,
                     parse_state='部分成功' if self.missing_preview_fields(data) else '信息解析成功')
@@ -497,13 +525,28 @@ class Workflow(BatchWorkflow):
                 item[state_field] = '等待解析' if kind == 'info' else '等待获取'
         self._update_preview_status(key)
 
+    def default_quality(self, data):
+        options = data.get('qualities') or []
+        preferred = max((q for q in options if q['height'] <= 1080), key=lambda q: q['height'], default={})
+        minimum = preferences(self.config)['minimum_quality']
+        if resolution(preferred) < minimum:
+            return 'best'
+        return str(preferred['height']) if preferred else 'best'
+
+    def refresh_plan(self):
+        for key, item in self.items.items():
+            if (item.get('preview') and not item.get('manual_quality')
+                    and self.downloads.get(key, {}).get('state') not in ACTIVE):
+                item['quality'] = self.default_quality(item['preview'])
+        self.changed.emit()
+
     def set_quality(self, keys, quality):
         changed = False
         for key in keys:
             item = self.items.get(key)
-            if not item or not item.get('preview') or item.get('quality') == quality:
+            if not item or not item.get('preview') or self.downloads.get(key, {}).get('state') in ACTIVE:
                 continue
-            item['quality'] = quality
+            item.update(quality=quality, manual_quality=True)
             changed = True
         if changed:
             self.changed.emit()
@@ -513,8 +556,8 @@ class Workflow(BatchWorkflow):
             return '程序正在关闭。'
         if not keys:
             return '请先选择任务。'
-        if self.paused_jobs or self.pause.is_set():
-            return '请先继续或停止已暂停的任务。'
+        if self.running and self.stop.is_set():
+            return '正在暂停或取消，请稍候。'
         if self.running and self.task_kind != 'download':
             return '请等待当前操作结束。'
         if self.running and not any(key != self.active_download_key for key in keys):
@@ -536,6 +579,7 @@ class Workflow(BatchWorkflow):
             self.downloads.pop(key, None)
             self._download_requests.pop(key, None)
         if removed:
+            self._drop_queued(removed)
             self.changed.emit()
         return removed
 
@@ -551,16 +595,26 @@ class Workflow(BatchWorkflow):
             row = self.downloads.pop(key)
             self._download_requests.pop(key, None)
             item = self.items.get(key)
-            if row['state'] == 'download_waiting' and item and item.get('state') == 'download_waiting':
+            if item and item.get('state') == row['state'] and row['state'] in ACTIVE | {'quality_pending'}:
                 item.pop('state')
+                item.pop('progress', None)
+                item.pop('download_result', None)
                 self._update_preview_status(key)
         if removed:
+            self._drop_queued(removed)
             self.changed.emit()
         return removed
 
     def _downloadable(self, key):
         item = self.items.get(key, {})
-        return bool(item.get('preview') and not item.get('duplicate_of'))
+        return bool(item.get('preview') and not item.get('duplicate_of')
+                    and (not self.queue_open or key not in self.downloads))
+
+    def bulk_candidates(self):
+        """A new batch must not silently retry restored, cancelled or finished tasks."""
+        if not self.download_mode and not self.queue_open:
+            return list(self.items)
+        return [key for key in self.items if key not in self.downloads]
 
     def metadata_disabled_reason(self):
         return (METADATA_DISABLED_REASON
@@ -569,18 +623,20 @@ class Workflow(BatchWorkflow):
     def download_disabled_reason(self, keys, *, selection=False, force=False):
         if self._closing:
             return '程序正在关闭。'
-        if self.paused_jobs:
-            return '请先继续或停止已暂停的任务。'
-        if self.running:
+        if self.queue_open and force:
+            return '请在当前队列结束后重新下载。'
+        if not self.can_submit:
             return '请等待当前任务结束。'
         if self.directory_busy():
             return '正在复制旧目录数据，请等待迁移完成。'
-        if not force and (reason := self.metadata_disabled_reason()):
+        if not force and not self.queue_open and (reason := self.metadata_disabled_reason()):
             return reason
         if not keys:
             return '请先选择任务。' if selection else '请先添加视频链接，解析完成后即可下载。'
         if any(self._downloadable(key) for key in keys):
             return ''
+        if self.queue_open and any(key in self.downloads for key in keys):
+            return '任务已在下载队列中，请选择新解析的视频。'
         if any(self.items.get(key, {}).get('parse_state') == '解析失败' for key in keys):
             return '尚无解析成功的任务，可右键重试。'
         if all(self.items.get(key, {}).get('duplicate_of') for key in keys):
@@ -597,6 +653,8 @@ class Workflow(BatchWorkflow):
         except ValueError as exc:
             self.set_status(str(exc))
             return False
+        if self.queue_open:
+            settings = replace(settings, download=True)
         if force:
             settings = replace(settings, download=True, force_download=True,
                                force_download_id=uuid.uuid4().hex[:12])
@@ -613,8 +671,48 @@ class Workflow(BatchWorkflow):
     def retry_download(self, key):
         if self.retry_download_reason(key):
             return False
-        self._start_download_jobs([(key, self.downloads[key])], self._download_requests[key],
-                                  select_output=False)
+        return self._retry_downloads([key])
+
+    def failed_downloads(self):
+        return [key for key, row in self.downloads.items()
+                if row['state'] == 'failed' and key in self._download_requests]
+
+    def retry_all_failed(self):
+        return self._retry_downloads(self.failed_downloads())
+
+    def pending_quality(self):
+        return [key for key, row in self.downloads.items()
+                if row['state'] == 'quality_pending' and key in self._download_requests]
+
+    def resolve_quality(self, keys, accept):
+        selected = set(keys)
+        pending = [key for key in self.pending_quality() if key in selected]
+        if not pending or not self.can_start:
+            return False
+        if accept:
+            jobs = [(key, {**self.downloads[key], '_retry_settings': replace(
+                self._download_requests[key], quality_policy='best')}) for key in pending]
+            self._start_download_jobs(jobs, jobs[0][1]['_retry_settings'], select_output=False)
+        else:
+            for key in pending:
+                state = 'quality_skipped'
+                self._set_row_status(key, STATUSES[state], state)
+                self._set_download_status(key, STATUSES[state], state)
+                for item in (self.items[key], self.downloads[key]):
+                    result = item.get('download_result') or {}
+                    hint = result.get('hint', '').removesuffix('请在下载队列确认或跳过。')
+                    item['download_result'] = dict(result, status=state, hint=hint + '已手动跳过。')
+                    item['progress'] = {'key': key, 'stage': state}
+            self.set_status(f'已跳过 {len(pending)} 项，剩余 {len(self.pending_quality())} 项待确认。')
+            self._save_queue()
+            self.changed.emit()
+        return True
+
+    def _retry_downloads(self, keys):
+        if not keys or not self.can_start:
+            return False
+        jobs = [(key, {**self.downloads[key], '_retry_settings': self._download_requests[key]}) for key in keys]
+        self._start_download_jobs(jobs, self._download_requests[keys[0]], select_output=False)
         return True
 
     def redownload_history(self, row):
@@ -649,17 +747,17 @@ class Workflow(BatchWorkflow):
         self.set_status(message)
 
     def _start_download_jobs(self, jobs, settings, *, select_output=True):
+        if settings.download:
+            self._submit_videos(jobs, settings, select_output=select_output)
+            return
+        self.speed_samples.clear()
+        self._speed_key = None
         with self._queue_lock:
             self._active_download_key = None
             self._removed_download_keys.clear()
         self._begin('download' if settings.download else 'metadata', f'已开始处理 {len(jobs)} 个视频')
         for key, job in jobs:
-            if settings.download:
-                self.downloads[key] = {'url': job['url'], 'preview': dict(job['preview']),
-                                       'quality': job.get('quality', 'best'), 'target_root': str(settings.output)}
-                self._download_requests[key] = settings
-            self._set_batch_status(key, '等待中' if settings.download else '等待保存信息',
-                                   'download_waiting' if settings.download else 'metadata_waiting')
+            self._set_row_status(key, '等待保存信息', 'metadata_waiting')
             self.items[key].pop('progress', None)
             self.items[key].pop('download_result', None)
         self.remember_directory(settings.output, select=select_output)
@@ -670,16 +768,17 @@ class Workflow(BatchWorkflow):
     def download_worker(self, jobs, settings, batch_id=None):
         super().download_worker(jobs, settings, batch_id, download=run_download, collect_info=collect)
 
+    @staticmethod
+    def _transfer_video(url, settings, **kwargs):
+        return run_download(url, settings, **kwargs)
+
     def request_pause(self):
         if not self.can_pause:
             return False
         if not self.running:
-            settings = self.paused_settings
-            self.output = str(settings.output)
-            self.download_mode = settings.download
-            for key, item in self.paused_jobs:
-                self.items[key]['quality'] = item.get('quality', 'best')
-            self._start_download_jobs(self.paused_jobs, settings)
+            jobs, settings = self.paused_jobs, self.paused_settings
+            self.paused_jobs, self.paused_settings = [], None
+            self._submit_videos(jobs, settings, select_output=False)
         else:
             self.pause.set()
             self.stop.set()
@@ -705,6 +804,8 @@ class Workflow(BatchWorkflow):
                 self._set_download_status(key, '已取消', 'cancelled')
             self.paused_jobs, self.paused_settings = [], None
             self.pause.clear()
+            self.stop.clear()
+            self._save_queue()
             self.progress = {'stage': 'cancelled'}
             self.set_status('已停止，未完成文件已保留，可重新开始下载。')
         else:
@@ -744,6 +845,23 @@ class Workflow(BatchWorkflow):
                 clean[field] = redact_sensitive(str(clean[field]))
         return clean
 
+    def _record_speed(self, key, event):
+        if self._speed_key != key:
+            self.speed_samples.clear()
+            self._speed_key = key
+        speed = event.get('speed')
+        if (event['stage'] != 'downloading' or not isinstance(speed, (int, float))
+                or not math.isfinite(speed) or speed < 0):
+            return
+        now = time.monotonic()
+        samples = self.speed_samples
+        while samples and now - samples[0][0] > 60:
+            samples.popleft()
+        # Keep the latest measured rate in each 200 ms interval.
+        if samples and int(now * 5) == int(samples[-1][0] * 5):
+            samples.pop()
+        samples.append((now, speed))
+
     def _handle_progress(self, value):
         key, stage = value.get('key'), value['stage']
         if key not in self.items:
@@ -752,6 +870,7 @@ class Workflow(BatchWorkflow):
             if self.stop.is_set():
                 return
             if self.task_kind == 'download':
+                self._record_speed(key, value)
                 self._set_batch_status(key, ACTIVE_TRANSFER_STAGES[stage], 'download_active')
             else:
                 self._set_row_status(key, '正在保存信息', 'metadata_active')
@@ -807,11 +926,16 @@ class Workflow(BatchWorkflow):
             changed = True
             if kind == 'preview_task':
                 self._handle_preview(value)
+            elif kind in ('queue_result', 'queue_progress'):
+                self._video_event(kind, value)
             elif kind == 'row_status':
                 key, label = value
                 state = {'处理中': 'download_active', '等待继续': 'paused', '未执行': 'cancelled'}.get(label)
                 if self.task_kind == 'metadata' and state == 'download_active':
                     state, label = 'metadata_active', '正在保存信息'
+                if state == 'download_active' and key != self._speed_key:
+                    self.speed_samples.clear()
+                    self._speed_key = key
                 self._set_batch_status(key, '已取消' if state == 'cancelled' else label, state)
             elif kind == 'download_result':
                 key, result = value
@@ -831,9 +955,15 @@ class Workflow(BatchWorkflow):
                 self.set_status(redact_sensitive(str(value)))
             elif kind == 'updated':
                 self._handle_update_finished(value)
+        if self._dispatch():
+            changed = True
         if self._preview_activity and not self.preview_busy and not self._closing:
             self._preview_activity = False
-            if self.can_start and not self.status.startswith('已取消'):
+            if self.queue_open and not self.stop.is_set():
+                ready = sum(self._downloadable(key) for key in self.items)
+                if ready:
+                    self.set_status(f'已解析 {ready} 个待加入的视频，点击“加入队列”即可追加。')
+            elif self.can_start and not self.status.startswith('已取消'):
                 self.set_status('信息与封面任务已处理。可下载就绪项目，失败项目可单独重试。')
         if changed:
             self.changed.emit()
@@ -845,9 +975,11 @@ class Workflow(BatchWorkflow):
         if self._preview_scheduler is not None:
             self._preview_scheduler.shutdown()
         if self.running:
+            if self.task_kind == 'download' and not self.stop.is_set():
+                self.pause.set()
             self.stop.set()
-        else:
-            self.paused_jobs, self.paused_settings = [], None
+            if self.task_kind == 'download':
+                self._save_queue()
         if not self.can_close:
             self.set_status('正在等待后台任务结束并关闭窗口…')
         self.changed.emit()

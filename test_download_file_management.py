@@ -71,6 +71,46 @@ class FileManagementTests(unittest.TestCase):
         with patch.object(YoutubeDL, 'extract_info', autospec=True, side_effect=extract):
             return collect(urls, settings, emit=lambda _: None)
 
+    def test_name_from_selected_stream_in_both_layouts(self):
+        for folders in (False, True):
+            root = self.root / str(folders)
+            report = self.collect(root=root, title='示例/视频', create_video_folder=folders,
+                                  filename_template='[{platform}] {author} - {title} [{quality}{fps}]')
+            self.assertEqual(report['counts'], {'downloaded': 1}, report)
+            row = report['items'][0]
+            self.assertEqual(row['title'], '示例/视频')
+            self.assertEqual(Path(row['files'][0]).name, '[YouTube] 示例作者 - 示例_视频 [90p].mp4')
+            self.assertTrue(Path(row['files'][0]).is_file())
+            self.assertEqual(json.loads(Path(row['metadata']).read_text(encoding='utf8'))['title'], row['title'])
+
+    def test_below_minimum_does_not_fetch_media_or_record_success(self):
+        for policy in ('ask', 'skip'):
+            with patch.object(YoutubeDL, 'dl', side_effect=AssertionError('unexpected media download')):
+                report = self.collect(minimum_quality=720, quality_policy=policy)
+            status = 'quality_pending' if policy == 'ask' else 'quality_skipped'
+            self.assertEqual(report['counts'], {status: 1}, report)
+            row = report['items'][0]
+            self.assertIn('90p', row['hint'])
+            self.assertIn('720p', row['hint'])
+            self.assertNotIn('media_filename', row)
+            self.assertFalse(list(self.root.rglob('*.mp4')))
+            self.assertFalse((self.root / 'archive.txt').exists())
+        allowed = self.collect(minimum_quality=720, quality_policy='best')
+        self.assertEqual(allowed['counts'], {'downloaded': 1}, allowed)
+        self.assertIn('90p', allowed['items'][0]['hint'])
+
+    def test_strict_floor_checks_actual_media_before_publication(self):
+        fake = self.info(FIRST)
+        fake['formats'][0].update(width=1280, height=720)
+        settings = Settings(output=self.root / 'videos', data_directory=self.root / 'data',
+                            download=True, minimum_quality=720, quality_policy='ask')
+        with patch.object(YoutubeDL, 'extract_info', return_value=fake):
+            report = collect(FIRST, settings, emit=lambda _: None)
+        self.assertEqual(report['counts'], {'quality_pending': 1}, report)
+        self.assertIn('成片画质为90p', report['items'][0]['hint'])
+        self.assertFalse(list(settings.output.rglob('*.mp4')))
+        self.assertFalse(list(settings.data_directory.rglob('archive.txt')))
+
     def test_real_download_all_setting_combinations(self):
         for folders, metadata in ((False, True), (False, False), (True, True), (True, False)):
             with self.subTest(folders=folders, metadata=metadata):
