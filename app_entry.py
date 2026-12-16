@@ -142,7 +142,12 @@ def self_test(output):
             window.download_strip.toggle.click()
             result['four_pane_layout'] = (all(size > 0 for size in window.collection.columns.sizes())
                                           and window.collection.vertical_split.sizes()[1] > 0)
+            tools = window.collection.open_tools('presets')
+            application.processEvents()
             result['desktop_controls'] = {
+                'video_tools': bool(window.collection.tools_button.text()) and tools.tabs.count() == 4,
+                'presets': tools.mode == 'presets' and tools.presets.choice.count() >= 4,
+                'floating_ball_off': not window.settings_page.floating_ball.isChecked() and not window.floating_ball.isVisible(),
                 'navigation': list(window.nav_buttons) == ['collect', 'queue', 'history', 'logs', 'data', 'theme', 'settings', 'about'],
                 'data_dashboard': 'videos' in window.data_page.stats and 'data' not in window.settings_page._pages,
                 'preflight': bool(window.collection.check_button.text() and window.history.recover_button.text()),
@@ -152,6 +157,7 @@ def self_test(output):
                 'speed': window.transfer.speed_chart.isHidden() and window.download_strip.speed_chart.isHidden(),
                 'space': bool(window.disk_space.text()),
             }
+            tools.reject()
             from dataclasses import replace
             from queue_store import QueueStore
             queue_file = path / 'diagnostic-queue.sqlite3'

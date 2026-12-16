@@ -338,6 +338,9 @@ class QtHistory(QWidget):
             action.setToolTip(button.toolTip())
             action.setEnabled(button.isEnabled())
             action.triggered.connect(button.click)
+        export = menu.addAction(tr('本地转码'))
+        export.setEnabled(any(available_files(row) for row in self._selected()))
+        export.triggered.connect(self.convert_selected)
         def dismiss():
             if self._history_menu is menu:
                 self._history_menu = None
@@ -345,6 +348,12 @@ class QtHistory(QWidget):
 
         menu.aboutToHide.connect(dismiss)
         menu.popup_at(self.table.viewport().mapToGlobal(position))
+
+    def convert_selected(self):
+        from qt_media_tools import open_tools
+        sources = [path for row in self._selected() for path in available_files(row)]
+        if sources:
+            return open_tools(self.shell, 'local', local_files=sources)
 
     def add_directory(self):
         selected = QFileDialog.getExistingDirectory(

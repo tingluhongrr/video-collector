@@ -280,6 +280,8 @@ class QtSettings(QWidget):
             self._build_legacy_directory(panel)
 
         card = self._card(panel, tr('下载文件管理'), tr('更改会立即保存，并应用到新任务。'))
+        self.presets_button = self._button(tr('下载方案'), lambda: self.shell.collection.open_tools('presets'))
+        card.addWidget(self.presets_button)
         preferences = download_file_preferences(config)
         self.create_video_folder = _FileSettingSwitch(tr('每个视频创建独立文件夹'), self.shell)
         self.save_metadata = _FileSettingSwitch(tr('保存视频元数据'), self.shell)
@@ -472,6 +474,8 @@ class QtSettings(QWidget):
             return control
 
         links = self._card(panel, tr('链接识别'))
+        self.floating_ball = switch(links, 'floating_ball', tr('桌面悬浮球'),
+            tr('拖入链接后自动解析，手动确认下载。单击返回主窗口，右键可关闭悬浮球。'))
         self.clipboard_links = switch(links, 'clipboard_links', tr('识别剪贴板中的视频链接'),
             tr('复制新链接后，工具栏会提示添加。点击后才联网解析，不会自动下载。'))
         completion = self._card(panel, tr('下载完成后'))

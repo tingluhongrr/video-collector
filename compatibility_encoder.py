@@ -206,7 +206,7 @@ class EditingCompatibleMP4PP(FFmpegPostProcessor):
                     output_hardware_encoding=video_encoder in HARDWARE_ENCODERS,
                     vcodec=media['video_codec'], acodec=media['audio_codec'] or 'none')
 
-    def run(self, info):
+    def run(self, info, *, destination=None):
         self._check_pause()
         self.check_version()
         source = Path(info['filepath'])
@@ -215,13 +215,17 @@ class EditingCompatibleMP4PP(FFmpegPostProcessor):
         if not copy_video and media.get('color_transfer') in HDR_TRANSFERS:
             raise PostProcessingError('HDR 视频需要单独的色调映射，剪辑兼容模式暂不自动转码；'
                                       '请选择“保留原编码”。原下载文件已保留。')
-        if (source.suffix.lower() == '.mp4' and 'mp4' in media['container'].split(',')
+        if (destination is None and source.suffix.lower() == '.mp4' and 'mp4' in media['container'].split(',')
                 and copy_video and copy_audio):
             self.to_screen('已为剪辑兼容的 H.264 / AAC MP4，保留原编码，无需转码。')
             self._record(info, media, 'copy', 'copy')
             info.update(ext='mp4', format='mp4')
             return [], info
-        target = source if source.suffix.lower() == '.mp4' else source.with_suffix('.mp4')
+        target = Path(destination) if destination is not None else source.with_suffix('.mp4')
+        if destination is None and source.suffix.lower() == '.mp4':
+            target = source
+        if destination is not None and target.resolve() == source.resolve():
+            raise PostProcessingError('输出文件必须与原视频分开。')
         if target != source and target.exists():
             raise PostProcessingError('剪辑兼容转换未执行：目标 MP4 已存在，原下载文件已保留。')
         audio_encoder = 'copy' if copy_audio else 'aac'
@@ -237,7 +241,7 @@ class EditingCompatibleMP4PP(FFmpegPostProcessor):
         else:
             listed = self._encoder_names() if self.hardware_encoding == 'auto' else set()
             encoders = [name for name in HARDWARE_ENCODERS if name in listed] + ['libx264']
-        handle, name = tempfile.mkstemp(prefix='.vc-edit-', suffix='.mp4', dir=source.parent)
+        handle, name = tempfile.mkstemp(prefix='.vc-edit-', suffix='.mp4', dir=target.parent)
         os.close(handle)
         temporary = Path(name)
         selected = None
@@ -288,7 +292,7 @@ class EditingCompatibleMP4PP(FFmpegPostProcessor):
             info.update(filepath=str(target), ext='mp4', format='mp4')
             self.to_screen('剪辑兼容处理完成：' + ('显卡编码 ' + selected if selected in HARDWARE_ENCODERS else
                            'CPU 编码' if selected == 'libx264' else '保留视频原码流'))
-            return ([str(source)] if target != source else []), info
+            return ([str(source)] if destination is None and target != source else []), info
         except PostProcessingError as exc:
             raise PostProcessingError(f'{exc} 原下载文件已保留。') from exc
         except OSError as exc:

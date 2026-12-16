@@ -8,7 +8,16 @@
 
 ## Windows EXE 版
 
-当前版本为 **v1.4.2**，支持 Windows 10 1809 及以上版本和 Windows 11（x64）。
+当前版本为 **v1.4.3**，支持 Windows 10 1809 及以上版本和 Windows 11（x64）。
+
+### v1.4.3 视频工具与下载方案
+
+- “设置 → 常规”新增可选的桌面悬浮球。拖入链接会解析预览，单击返回主窗口，右键可暂停或继续队列。只有取得传输大小后才显示百分比。
+- “视频采集 → 视频工具”提供片段下载和批量保存 JPG 封面。选择一个已解析视频，输入起止时间即可请求片段。站点需要提供时长且支持取段，实际传输量取决于视频源。
+- 本地转码支持拖入或选取多个视频，也可从下载历史右键进入。保留源文件，校验后另存 H.264 / AAC 剪辑副本。独立导出遇到重名自动编号，停止后不自动续传，也不会将片段记为整片下载。
+- “下载方案”提供日常收藏、剪辑素材和节省空间三种组合。可保存自定义画质、输出方式、封面、元数据和文件夹选项。应用后保留已提交任务的设置。
+
+例如下载 1 分 20 秒到 1 分 35 秒的一段素材，选中一个已解析视频后打开“视频工具 → 片段下载”，在开始与结束栏填入 `1:20` 和 `1:35`。输出文件名包含所选区间。只需要封面时可以多选，切换到“仅下载封面”。普通下载和工具导出请分开进行。
 
 ### v1.4.2 下载检查、封面与磁盘占用
 
@@ -110,7 +119,7 @@ Chrome 数据库被占用时，需要手动完全退出 Chrome 后重试；系�
 
 需要转换时会有处理时间和有损重编码，文件也可能增大。转码临时文件检查编码、尺寸和音轨并完整解码通过后，才提交结果并允许写入下载归档；失败或暂停保留下载源文件。HDR（PQ/HLG）素材暂不自动做色调映射，需要转码时会保留源文件并提示使用原编码模式，避免未经确认改变色彩。
 
-已有历史视频不会自动转码或重复下载。需要剪辑兼容的新副本时，选择“重新下载”，使用新的独立文件夹保留原文件和归档。详情、测试与构建证据见 [v1.2.0 交付记录](docs/v1.2.0-editing-compatibility.md)。
+已有历史视频不会自动转码或重复下载。需要剪辑兼容的新副本时，右键选择“本地转码”，保留原文件和归档。详情、测试与构建证据见 [v1.2.0 交付记录](docs/v1.2.0-editing-compatibility.md)。
 
 命令行新增 `--output-profile editing|original` 与 `--hardware-encoding auto|cpu`；默认 `editing` 和 `auto`。原有暂停、分段下载、校验、历史、目录及 Cookie/代理规则保持不变。
 
@@ -150,11 +159,11 @@ v1.1.0 的历史 UI 验证记录见 [v1.1.0 交付记录](docs/v1.1.0-ui-deliver
 
 ### 运行与构建
 
-便携 ZIP `VideoCollector-v1.4.2-Portable.zip` 需完整解压，打开其中的 `VideoCollector-v1.4.2.exe`。程序运行和文档阅读依赖同目录的 `_internal`、`documents` 与 `licenses`，移动时请保留完整目录。内置 Python、Qt、FFmpeg、Node.js 及采集依赖。使用 `build_exe.bat` 可构建 `dist/VideoCollector-v1.4.2`。
+便携 ZIP `VideoCollector-v1.4.3-Portable.zip` 需完整解压，打开其中的 `VideoCollector-v1.4.3.exe`。程序运行和文档阅读依赖同目录的 `_internal`、`documents` 与 `licenses`，移动时请保留完整目录。内置 Python、Qt、FFmpeg、Node.js 及采集依赖。使用 `build_exe.bat` 可构建 `dist/VideoCollector-v1.4.3`。
 
 ### Windows 安装程序
 
-当前版本安装包的构建目标为 **`dist\VideoCollector-Setup-v1.4.2.exe`**，提供三语安装向导、安装位置选择、开始菜单入口、可选桌面快捷方式和 Windows 卸载入口。默认仅为当前用户安装到 `%LOCALAPPDATA%\Programs\VideoCollector`，用户文件保存在独立的数据与视频目录。安装版和便携版使用同一套程序文件。
+当前版本安装包的构建目标为 **`dist\VideoCollector-Setup-v1.4.3.exe`**，提供三语安装向导、安装位置选择、开始菜单入口、可选桌面快捷方式和 Windows 卸载入口。默认仅为当前用户安装到 `%LOCALAPPDATA%\Programs\VideoCollector`，用户文件保存在独立的数据与视频目录。安装版和便携版使用同一套程序文件。
 
 首次制作需准备 [Inno Setup 7](https://jrsoftware.org/isdl.php) 编译器，之后双击 `build_installer.bat` 即可构建安装包。脚本会查找已安装的编译器，也支持项目 `.tools\InnoSetup7` 中的便携版，编译器需包含简繁中文语言文件。默认先重新构建当前版本 EXE，再打包安装程序；若已有当前版本的 EXE，可运行 `build_installer.bat --skip-exe`。也可通过 `build_installer.py --iscc 完整路径` 指定编译器。
 

@@ -29,6 +29,9 @@
   "create_video_folder": false,
   "save_metadata": true,
   "save_cover": true,
+  "floating_ball": false,
+  "default_quality": "1080",
+  "download_presets": {},
   "segment_workers": 4,
   "output_profile": "editing",
   "hardware_encoding": "auto"

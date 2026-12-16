@@ -530,7 +530,10 @@ class Workflow(LiveQueue, BatchWorkflow):
 
     def default_quality(self, data):
         options = data.get('qualities') or []
-        preferred = max((q for q in options if q['height'] <= 1080), key=lambda q: q['height'], default={})
+        cap = self.config.get('default_quality', '1080')
+        if cap == 'best':
+            return 'best'
+        preferred = max((q for q in options if q['height'] <= int(cap)), key=lambda q: q['height'], default={})
         minimum = preferences(self.config)['minimum_quality']
         if resolution(preferred) < minimum:
             return 'best'

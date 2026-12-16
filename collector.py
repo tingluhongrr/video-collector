@@ -167,6 +167,8 @@ class Settings:
     minimum_quality: int = 0
     quality_policy: str = 'skip'
     save_cover: bool = False
+    # Only used by the isolated clip worker. Never persisted as a full-video job.
+    clip_range: tuple[int, int] | None = None
 
 
 class QualityHold(Exception):
@@ -328,6 +330,10 @@ def error_hint(message: str) -> str:
 
 
 def validate_settings(settings):
+    if settings.clip_range is not None:
+        start, end = settings.clip_range
+        if not settings.download or type(start) is not int or type(end) is not int or not 0 <= start < end:
+            raise ValueError('请检查片段的开始和结束时间。')
     validate_template(settings.filename_template)
     if type(settings.minimum_quality) is not int or settings.minimum_quality not in FLOORS:
         raise ValueError('请从可用的最低画质选项中选择。')
@@ -713,7 +719,12 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                 options['proxy'] = request_settings.proxy
             if ffmpeg:
                 options['ffmpeg_location'] = ffmpeg
-            if settings.download:
+            if settings.clip_range:
+                start, end = settings.clip_range
+                options.update(download_ranges=lambda *_: [{'start_time': start, 'end_time': end}],
+                               force_keyframes_at_cuts=True, collector_segmented=False,
+                               collector_force_download=True)
+            elif settings.download:
                 options['download_archive'] = str(paths.archive)
             def prepare_downloader(ydl):
                 if historical_archive:
@@ -738,6 +749,10 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                 if info is None and ydl.archived_info:
                     info = ydl.archived_info
                 check_video(info)
+                if settings.clip_range:
+                    length = info.get('duration')
+                    if not isinstance(length, (int, float)) or not math.isfinite(length) or end > length:
+                        raise ValueError('时间超出视频时长，或站点未提供时长。')
                 video_id = str(info['id'])
                 row.update(url=url, title=info.get('title'), video_id=video_id, platform=platform)
                 if settings.download and ydl.in_download_archive(info):
@@ -767,6 +782,13 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                     def prepare_destination(selected):
                         nonlocal target, staging, marker_path, metadata, metadata_path
                         check_pause()
+                        if settings.clip_range:
+                            # Range downloads re-encode at the cut before the MP4
+                            # postprocessor can inspect the original colour space.
+                            formats = selected.get('requested_formats') or [selected]
+                            if any(str(fmt.get('dynamic_range') or '').upper().startswith(
+                                    ('HDR', 'HLG', 'DV', 'DOLBY VISION')) for fmt in formats):
+                                raise ValueError('暂不支持截取 HDR 片段，请选择普通动态范围的视频。')
                         named = info
                         if settings.download:
                             check_quality(selected, '可用画质')
@@ -833,7 +855,7 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                             row['metadata'] = str(metadata_path)
                             atomic_json(report_path, report)
 
-                    needs_stream = settings.minimum_quality or any(
+                    needs_stream = settings.clip_range or settings.minimum_quality or any(
                         token in settings.filename_template for token in ('{quality}', '{fps}'))
                     if settings.download and needs_stream:
                         ydl.params['collector_before_transfer'] = prepare_destination

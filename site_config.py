@@ -92,7 +92,8 @@ def default_config():
             'theme': 'light', 'appearance': DEFAULT_APPEARANCE.copy(), 'window': DEFAULT_WINDOW.copy(),
             'layout': DEFAULT_LAYOUT.copy(),
             'completion_notifications': True,
-            'clipboard_links': False, 'tray_after_download': False,
+            'clipboard_links': False, 'tray_after_download': False, 'floating_ball': False,
+            'default_quality': '1080', 'download_presets': {},
             'output_directory': '', 'history_directories': [], 'history_data_directories': [], 'segment_workers': 4,
             'output_profile': 'editing', 'hardware_encoding': 'auto',
             **DEFAULT_FILE_PREFERENCES, **plan_preferences({})}
@@ -150,7 +151,11 @@ def load_config(path):
     config['layout'] = layout_preferences(saved.get('layout'))
     config.update(download_file_preferences(saved))
     config.update(plan_preferences(saved))
-    for key in ('completion_notifications', 'clipboard_links', 'tray_after_download'):
+    from download_presets import custom_presets, QUALITIES
+    config['download_presets'] = custom_presets(saved.get('download_presets'))
+    if saved.get('default_quality') in QUALITIES:
+        config['default_quality'] = saved['default_quality']
+    for key in ('completion_notifications', 'clipboard_links', 'tray_after_download', 'floating_ball'):
         if isinstance(saved.get(key), bool):
             config[key] = saved[key]
     workers = saved.get('segment_workers')

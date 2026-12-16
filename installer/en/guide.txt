@@ -1,6 +1,12 @@
-VideoCollector v1.4.2 for Windows
+VideoCollector v1.4.3 for Windows
 
 Use individual video links from Bilibili, YouTube and Douyin. Check that you have permission to access and save each video. Personal study and research only. No commercial use. See About for the license, privacy notice and third-party notices.
+
+Video tools and desktop floating ball
+Enable the floating ball under Settings → General. Dropping supported links starts an online preview. You choose when to download. Click to return to the app or right-click to hide the ball.
+Under Collect → Video tools, select one analyzed video and enter seconds, MM:SS or HH:MM:SS in Clips. For example, 1:20 to 1:35 saves about 15 seconds. The site must provide a duration and support clipping. Network usage may exceed the clip size. Select multiple videos for Covers only. Missing JPG covers are requested online.
+Drop files into Convert files, choose them from disk or right-click a history entry to make H.264 / AAC MP4 copies. The originals stay intact. A number is added for name conflicts. Exports run separately from full downloads. They do not update the full-video archive or resume after closing.
+Choose a built-in preset or save your own under Presets. Apply it to update the defaults. Jobs already in the queue keep their settings.
 
 Install and upgrade
 The installer suggests a language before the welcome page. It uses the chosen language for setup and the first app launch. Portable users should extract the entire ZIP and keep the _internal, documents and licenses folders beside the EXE. Portable mode follows the system language by default. An explicit selection in Settings → General takes priority and applies after restart.

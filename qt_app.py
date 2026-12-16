@@ -25,6 +25,7 @@ from persistence import atomic_json
 from qt_collection import CollectionPage, button, card, label
 from qt_documents import DOCUMENTS, DocumentDialog, open_project
 from qt_clipboard import ClipboardOffer
+from qt_floating import FloatingBall
 from qt_progress import ProgressStrip
 from qt_transfer import TransferPage
 from qt_history import QtHistory, _read_hidden
@@ -61,6 +62,7 @@ class VideoWorkbench(WorkbenchShell):
         legacy = PathManager.legacy(self.root_dir)
         self.config_path = self.paths.settings if self.paths else legacy.settings
         self._is_closing = False
+        self.media_dialog = None
         self._logs_dialog = None
         self._log_text = None
         self._log_query = None
@@ -136,6 +138,8 @@ class VideoWorkbench(WorkbenchShell):
         self.set_page('about', tr('关于'), '', self.make_about_page())
         self.set_navigation_action('logs', self.show_logs)
         self.page_changed.connect(self.page_selected)
+        self.floating_ball = FloatingBall(self)
+        self.destroyed.connect(self.floating_ball.deleteLater)
         self.set_status(self.workflow.status)
         if self.workflow.paused_jobs or self.workflow.pending_quality():
             self.navigate('queue')
@@ -204,6 +208,8 @@ class VideoWorkbench(WorkbenchShell):
     def general_changed(self, key, enabled):
         if key == 'clipboard_links':
             self.clipboard_offer.listen(enabled)
+        elif key == 'floating_ball':
+            self.floating_ball.set_enabled(enabled)
 
     def change_output(self, path):
         if self.paths:
@@ -525,6 +531,9 @@ class VideoWorkbench(WorkbenchShell):
                     event.ignore()
                     return
             self._is_closing = True
+            if self.media_dialog:
+                self.media_dialog.reject()
+            self.floating_ball.hide()
             self.clipboard_offer.listen(False)
             self.disk_space.timer.stop()
             self.tray_timer.stop()

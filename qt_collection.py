@@ -633,6 +633,9 @@ class CollectionPage(TasksPage):
         root.addWidget(input_frame)
         heading = QHBoxLayout()
         heading.addWidget(label(tr('添加视频链接'), 'section'), 1)
+        self.tools_button = button(tr('视频工具'), lambda: self.open_tools(), 'subtle')
+        self.tools_button.setToolTip(tr('片段下载、仅下载封面、本地转码和下载方案'))
+        heading.addWidget(self.tools_button)
         self.clear_button = button(tr('清空'), self.clear_links, 'subtle')
         heading.addWidget(self.clear_button)
         input_box.addLayout(heading)
@@ -1131,6 +1134,16 @@ class CollectionPage(TasksPage):
         else:
             self.shell.set_status(tr('原位置没有可播放的已下载视频。'))
 
+    def open_tools(self, mode=None):
+        from qt_media_tools import open_tools
+        if mode != 'presets' and not self.remember_output():
+            return
+        items = [dict(self.workflow.items[key]) for key in self.keys()
+                 if self.workflow.items[key].get('preview') and not self.workflow.items[key].get('duplicate_of')]
+        if not mode:
+            mode = 'clip' if len(items) == 1 else 'covers' if items else 'local'
+        return open_tools(self.shell, mode, items)
+
     def preflight(self):
         from qt_preflight import show_check
         if self.remember_output():
@@ -1330,6 +1343,10 @@ class CollectionPage(TasksPage):
         pending = '' if any(row.get('info_pending') or row.get('cover_pending') for row in records) else tr('没有正在解析的项目。')
         return [
             (self.download.text(), self.start_selected, self.workflow.download_disabled_reason(keys, selection=True)),
+            (tr('片段下载'), lambda: self.open_tools('clip'),
+             '' if len(records) == 1 and records[0].get('preview') else tr('请在采集列表中选中一个已解析的视频。')),
+            (tr('仅下载封面'), lambda: self.open_tools('covers'),
+             '' if any(r.get('preview') for r in records) else tr('请先在采集列表选中已解析的视频。')),
             (tr('重试解析'), lambda: self.workflow.retry_preview(keys), retry_reason),
             (tr('刷新视频信息'), lambda: self.workflow.refresh_preview(keys), info_reason),
             (tr('重试封面'), lambda: self.workflow.retry_cover(keys), cover_reason),
