@@ -101,6 +101,49 @@ def valid_cover(data):
     return True
 
 
+def export_cover(video, paths, row, info, fetch, proxy, stop):
+    """Best effort after the MP4 is committed. Only publish a complete, validated JPEG."""
+    from download_targets import _move_exclusive
+
+    destination = video.with_suffix('.jpg')
+    temporary = None
+    try:
+        if os.path.lexists(destination):
+            return 'exists'
+        if video.parent.resolve(strict=True) != video.parent or (stop and stop.is_set()):
+            return 'failed'
+        cache = CoverCache(paths.cache / 'covers')
+        identity = video_identity(row)
+        data = cache.load(identity) if identity else None
+        if data is None:
+            url = info.get('thumbnail') or next((item.get('url') for item in reversed(info.get('thumbnails') or [])
+                                                 if isinstance(item, dict) and item.get('url')), None)
+            if not url:
+                return 'unavailable'
+            data = fetch(url, proxy, cancel=stop)
+            if not valid_cover(data):
+                return 'failed'
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.vc-', suffix='.tmp', delete=False) as output:
+            temporary = Path(output.name)
+            with Image.open(io.BytesIO(data)) as image:
+                if image.format == 'JPEG':
+                    output.write(data)
+                else:
+                    image.convert('RGB').save(output, 'JPEG', quality=94)
+        _move_exclusive(temporary, destination)
+        return 'saved'
+    except FileExistsError:
+        return 'exists'
+    except Exception:
+        return 'failed'
+    finally:
+        if temporary:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 class CoverCache:
     def __init__(self, root=None, ttl_seconds=7 * 86400, clock=time.time):
         self.root = Path(root) if root is not None else default_cache_root()

@@ -307,6 +307,18 @@ class TasksPage(QWidget):
             if not query or all(word in ' '.join(searchable).casefold() for word in query.split()):
                 yield key
 
+    def verified_sizes(self, key, result):
+        """Cache the actual MP4 sizes for this completion, excluding sidecar files."""
+        if self._verified_sizes.get(key, (None, None))[0] is not result:
+            lengths = {}
+            for path in available_files(result):
+                try:
+                    lengths[path] = path.stat().st_size
+                except OSError:
+                    continue
+            self._verified_sizes[key] = (result, lengths)
+        return self._verified_sizes[key][1]
+
     def display_row(self, row, key, item):
         info = item.get('preview') or {}
         result = item.get('download_result') or {}
@@ -325,14 +337,8 @@ class TasksPage(QWidget):
             percent = '100%' if completed else f'{progress_percent}%' if progress_percent is not None else '—'
             speed = size(progress['speed']) + '/s' if progress.get('speed') is not None and current_stage == 'downloading' and item.get('state') == 'download_active' else '—'
             total = progress.get('total') or item.get('transfer_total')
-            if total is None and completed:
-                if self._verified_sizes.get(key, (None, None))[0] is not result:
-                    try:
-                        file_bytes = sum(path.stat().st_size for path in available_files(result)) or None
-                    except OSError:
-                        file_bytes = None
-                    self._verified_sizes[key] = (result, file_bytes)
-                total = self._verified_sizes[key][1]
+            if completed:
+                total = sum(self.verified_sizes(key, result).values()) or None
             total = size(total)
             directory = result.get('directory') or ''
             if not directory and item.get('state') in RUNNING_STATES and item.get('target_root'):
@@ -788,6 +794,7 @@ class CollectionPage(TasksPage):
         self.settings_grid.addWidget(self.browse_output, 2, 2)
         self.download = button(tr('下载所选'), self.start_selected, 'primary')
         self.all_button = button(tr('下载全部'), self.start_all)
+        self.check_button = button(tr('下载前检查'), self.preflight)
         self.open_output_button = button(tr('打开目录'), self.open_output, 'subtle')
         self.open_output_button.setAccessibleName(tr('打开目录'))
         self.open_output_button.setToolTip(tr('打开目录'))
@@ -801,7 +808,7 @@ class CollectionPage(TasksPage):
         self.plan_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.plan_summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         actions.addWidget(self.plan_summary)
-        self.footer_controls = self._actions(actions, self.download, self.all_button, self.open_output_button)
+        self.footer_controls = self._actions(actions, self.download, self.all_button, self.check_button, self.open_output_button)
         right_layout.addWidget(footer)
 
     def _operation_clicked(self, row, column):
@@ -1124,6 +1131,11 @@ class CollectionPage(TasksPage):
         else:
             self.shell.set_status(tr('原位置没有可播放的已下载视频。'))
 
+    def preflight(self):
+        from qt_preflight import show_check
+        if self.remember_output():
+            return show_check(self.shell)
+
     def start_selected(self):
         if self.remember_output():
             self.workflow.start_download(self.keys())
@@ -1284,7 +1296,11 @@ class CollectionPage(TasksPage):
         self.mode.setEnabled(not appending)
         self.output.setReadOnly(appending)
         self.browse_output.setEnabled(not appending)
-        video_label = tr('视频 + 信息') if download_file_preferences(self.workflow.config)['save_metadata'] else tr('仅视频')
+        prefs = download_file_preferences(self.workflow.config)
+        if prefs['save_cover']:
+            video_label = tr('视频 + 信息 + 封面') if prefs['save_metadata'] else tr('视频 + 封面')
+        else:
+            video_label = tr('视频 + 信息') if prefs['save_metadata'] else tr('仅视频')
         if self.mode.itemText(0) != video_label:
             self.mode.setItemText(0, video_label)
         self.mode.setToolTip(tr('当前仅可追加视频下载。') if appending else self.workflow.metadata_disabled_reason())
@@ -1293,6 +1309,8 @@ class CollectionPage(TasksPage):
         self.download.setText(tr('加入队列') if appending else selected_label)
         self.all_button.setText(tr('全部追加') if appending else all_label)
         self.enable(self.download, self.workflow.download_disabled_reason(selected, selection=True))
+        self.check_button.setVisible(self.workflow.download_mode)
+        self.check_button.setEnabled(bool(self.workflow.items) and self.workflow.can_submit)
         candidates = self.workflow.bulk_candidates()
         self.enable(self.all_button, tr('所有视频均已加入过队列，可在下载队列中重试。')
                     if not candidates and self.workflow.downloads else self.workflow.download_disabled_reason(candidates))

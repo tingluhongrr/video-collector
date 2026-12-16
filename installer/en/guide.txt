@@ -1,10 +1,15 @@
-VideoCollector v1.4.1 for Windows
+VideoCollector v1.4.2 for Windows
 
 Use individual video links from Bilibili, YouTube and Douyin. Check that you have permission to access and save each video. Personal study and research only. No commercial use. See About for the license, privacy notice and third-party notices.
 
 Install and upgrade
 The installer suggests a language before the welcome page. It uses the chosen language for setup and the first app launch. Portable users should extract the entire ZIP and keep the _internal, documents and licenses folders beside the EXE. Portable mode follows the system language by default. An explicit selection in Settings → General takes priority and applies after restart.
 Pause or finish active tasks before upgrading, then exit the app. Under Settings → Download, select a parent folder for Videos and VideoCollector_Data. Your files, settings, history and queued tasks are stored separately from the application.
+
+Check downloads and save covers
+Use Check downloads to compare the list against history and local files. Download only new items or recover missing videos. In History, Recover missing checks selected records or all visible results when none are selected. It skips archive-only entries, inaccessible directories and entries without valid links. Files are checked again before submission. Recovered videos go to the current folder. Filter and retry failed downloads by category.
+Save video covers is on by default under Settings → Download. Each new video gets a matching JPG when artwork is available. Existing files are preserved. A cover failure leaves the completed video intact.
+The Data page displays the number and total size of MP4 files in the current folder and subfolders, matching JPGs, other disk usage and free space.
 
 Collect videos
 Paste one or more links or import a TXT list. Video details and artwork load in the background. Select the desired videos and quality, then choose Download selected or Download all. Metadata only requires saving metadata to be enabled. The optional clipboard prompt is off by default and waits for confirmation before fetching details.
@@ -19,5 +24,5 @@ Site settings
 Use only authorized accounts. Some sites require valid cookies. Import a cookies.txt file or choose a browser. Optional automatic refresh for YouTube can retry once when authentication is required. If the browser database is locked or encrypted, close the browser yourself or import a cookie file. Never send credentials or private logs to others.
 
 Storage and updates
-In Settings → Data, review cover cache, logs and folders. Cleanup excludes current-day logs, downloaded media, incomplete transfers, settings, cookies and queued tasks. Clearing history hides records. Clearing the log view does not delete disk logs. Data may remain after uninstall.
+In Data in the sidebar, review cover cache, logs and folders. Cleanup excludes current-day logs, downloaded media, incomplete transfers, settings, cookies and queued tasks. Clearing history hides records. Clearing the log view does not delete disk logs. Data may remain after uninstall.
 Settings → Component updates checks yt-dlp components on demand. Restart the app to use updated components. For app releases, use the link under About.

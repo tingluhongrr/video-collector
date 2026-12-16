@@ -26,7 +26,7 @@ DEFAULT_LAYOUT = {
     'workspace_left_percent': 53, 'preview_height': 245,
     'progress_height': 92, 'progress_collapsed': False,
 }
-DEFAULT_FILE_PREFERENCES = {'create_video_folder': False, 'save_metadata': True}
+DEFAULT_FILE_PREFERENCES = {'create_video_folder': False, 'save_metadata': True, 'save_cover': True}
 
 
 def appearance_preferences(saved):

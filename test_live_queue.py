@@ -83,6 +83,38 @@ class LiveQueueTests(unittest.TestCase):
             return report('paused' if pause.is_set() else 'cancelled')
         return report('downloaded')
 
+    def test_cover_option_saved_restored_and_legacy_queue_uses_active_default(self):
+        from queue_store import pack, unpack
+        base = self.flow.settings()
+        self.assertTrue(base.save_cover)
+        video = self.paths.video_dir / 'final.mp4'
+        video.write_bytes(b'ok')
+        row = dict(entry(0), state='downloaded', download_result={
+            'cover_status': 'saved', 'confirmed_files': [str(video)]})
+        payload = pack(row, replace(base, save_cover=False))
+        self.assertNotIn('private-art', payload)
+        self.assertNotIn('secret-cover', payload)
+        record, request = unpack(payload, base)
+        self.assertFalse(request.save_cover)
+        self.assertEqual(record['download_result']['cover_status'], 'saved')
+        legacy = json.loads(payload)
+        del legacy['request']['save_cover']
+        self.assertTrue(unpack(json.dumps(legacy), base)[1].save_cover)
+        legacy['request']['save_cover'] = 'false'
+        with self.assertRaises(ValueError):
+            unpack(json.dumps(legacy), base)
+
+    def test_retry_one_failure_category_keeps_siblings(self):
+        flow = self.flow
+        for key, error in [('0', 'timeout'), ('1', 'disk full'), ('2', 'connection failed')]:
+            flow.downloads[key] = dict(entry(int(key)), state='failed', download_result={'error': error})
+            flow._download_requests[key] = flow.settings()
+        self.assertEqual(flow.failed_downloads('network'), ['0', '2'])
+        with patch.object(flow, '_start_download_jobs') as start:
+            self.assertTrue(flow.retry_failure_category('network'))
+        self.assertEqual([key for key, _ in start.call_args.args[0]], ['0', '2'])
+        self.assertEqual(flow.downloads['1']['state'], 'failed')
+
     def test_append_and_reorder_are_serial_and_summary_is_emitted_once(self):
         f = self.flow
         with patch('qt_workflow.run_download', side_effect=self.blocked):

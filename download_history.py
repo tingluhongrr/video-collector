@@ -35,13 +35,16 @@ def _path_key(path):
     return os.path.normcase(str(path))
 
 
-def _complete_file(path, *, confirmed=False):
+def final_video_name(path, *, confirmed=False):
     # 分轨和 FFmpeg 临时合并文件不能当成最终视频；明确成功报告中记录的
     # 最终文件除外，因为用户的真实标题也可能恰好以 .temp / .f137 结尾。
+    return path.suffix.lower() == '.mp4' and (
+        confirmed or not re.search(r'\.(?:f[\w-]+|temp|part)\.mp4$', path.name, re.I))
+
+
+def _complete_file(path, *, confirmed=False):
     try:
-        return (path.suffix.lower() == '.mp4'
-                and (confirmed or not re.search(r'\.(?:f[\w-]+|temp)\.mp4$', path.name, re.I))
-                and path.is_file())
+        return final_video_name(path, confirmed=confirmed) and path.is_file()
     except (OSError, ValueError):
         return False
 

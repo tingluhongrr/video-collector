@@ -166,6 +166,7 @@ class Settings:
     filename_template: str = DEFAULT_TEMPLATE
     minimum_quality: int = 0
     quality_policy: str = 'skip'
+    save_cover: bool = False
 
 
 class QualityHold(Exception):
@@ -355,7 +356,7 @@ def validate_settings(settings):
         raise ValueError('Node.js 路径不存在。')
     if settings.force_download_id and not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', settings.force_download_id):
         raise ValueError('重新下载标识无效。')
-    if type(settings.create_video_folder) is not bool or type(settings.save_metadata) is not bool:
+    if any(type(option) is not bool for option in (settings.create_video_folder, settings.save_metadata, settings.save_cover)):
         raise ValueError('下载文件管理设置必须为布尔值。')
 
 
@@ -880,6 +881,12 @@ def _collect(urls, rows, settings, paths, emit, stop, progress_emit, pause, repo
                                 # Never remove another process's files or unknown
                                 # interrupted material from the data directory.
                                 pass
+                        if settings.save_cover:
+                            from cover_cache import export_cover
+                            row['cover_status'] = export_cover(
+                                Path(completed_files[0]), paths, row, info, thumbnail_bytes, request_settings.proxy, stop)
+                            if row['cover_status'] in ('failed', 'unavailable'):
+                                emit('视频已保存，未能保存封面。')
                 emit(f"{row['status']}：{row.get('title') or video_id}")
         except QualityHold as exc:
             pending = settings.quality_policy == 'ask'
@@ -917,6 +924,7 @@ def main(*, persist_log=False):
     parser.add_argument('--output', type=Path, help='视频保存目录，默认使用程序设置')
     parser.add_argument('--data-directory', type=Path, help='元数据、报告和归档目录，默认使用程序设置')
     parser.add_argument('--create-video-folder', action='store_true', help='按日期和视频创建独立文件夹')
+    parser.add_argument('--save-cover', action='store_true', help='下载视频时另存同名 JPG 封面')
     parser.add_argument('--no-save-metadata', action='store_false', dest='save_metadata',
                         help='下载视频时不保存元数据，须与 --download 或 --force-download 同用')
     parser.add_argument('--quality', default='1080', help='最大视频高度，例如 360、720、1080，或 best')

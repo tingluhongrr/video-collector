@@ -13,5 +13,5 @@ You can import cookies from a file or selected browser. If you enable automatic 
 
 Storage and removal
 The data folder may contain settings, cookies, cached artwork, component updates, logs, reports, archives and queued tasks. Links, titles, destinations and download options help restore the queue and locate files. The video folder may also contain metadata and partial downloads.
-Clearing completed tasks only removes queue entries. Clearing history hides records and leaves the videos and original reports. Clearing the log view does not delete log files. Settings → Data lets you inspect folders and remove cached covers or older logs.
+Clearing completed tasks only removes queue entries. Clearing history hides records and leaves the videos and original reports. Clearing the log view does not delete log files. Data in the sidebar lets you inspect folders and remove cached covers or older logs. Matching JPGs are kept.
 Data may remain after uninstall. Check the actual locations, disable the relevant services and exit the app before manual removal. Back up important data and remove only files you no longer need. Keep partial files needed to resume downloads.

@@ -120,6 +120,8 @@ class QtHistory(QWidget):
         self.toolbar.addWidget(self.search, 0, 0)
         self.toolbar.addWidget(self.add_button, 0, 1)
         self.toolbar.addWidget(self.refresh_button, 0, 2)
+        self.recover_button = self._button(tr('批量补下载'), self.recover_missing)
+        self.toolbar.addWidget(self.recover_button, 0, 3)
         self.outer.addLayout(self.toolbar)
 
         self.card = QFrame()
@@ -304,6 +306,8 @@ class QtHistory(QWidget):
         redownload_reason = single or (tr('旧记录没有原始链接。') if not row.get('url') else self.busy_reason())
         self._action(self.redownload_button, tr('使用原链接重新下载。'), redownload_reason)
         loading = tr('历史记录正在读取。') if self._loading else ''
+        self._action(self.recover_button, tr('检查所选记录。未选择时检查当前搜索结果。'),
+                     loading or self.busy_reason() or ('' if self.model.rows else tr('没有匹配的记录。可尝试其他关键词。')))
         self._action(self.refresh_button, tr('重新读取已知保存目录。'), loading)
         self._action(self.delete_button, tr('移除所选记录，保留下载文件。'), loading or ('' if selected else tr('请至少选择一条记录。')))
         self._action(self.clear_button, tr('移除全部历史记录，保留下载文件。'),
@@ -378,6 +382,11 @@ class QtHistory(QWidget):
             if path:
                 QApplication.clipboard().setText(path)
                 self.shell.set_status(tr('保存路径已复制。'))
+
+    def recover_missing(self):
+        from qt_preflight import show_check
+        if self.recover_button.isEnabled():
+            return show_check(self.shell, self._selected() or list(self.model.rows))
 
     def redownload_selected(self):
         if (row := self._single()) and row.get('url') and not self.busy_reason():

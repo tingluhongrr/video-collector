@@ -254,7 +254,7 @@ class WorkbenchTests(unittest.TestCase):
         request = workflow.settings()
         self.assertTrue(request.create_video_folder)
         self.assertFalse(request.save_metadata)
-        self.assertEqual(collection.mode.itemText(0), '仅视频')
+        self.assertEqual(collection.mode.itemText(0), '视频 + 封面')
 
         window.navigate('collect')
         workflow.items['file-test'] = {'url': URL, 'preview': {'url': URL, 'title': '测试视频'}}
@@ -274,7 +274,7 @@ class WorkbenchTests(unittest.TestCase):
         settings.save_metadata.click()
         self.assertTrue(load_config(self.directory / 'settings.json')['save_metadata'])
         self.assertTrue(collection.download.isEnabled())
-        self.assertEqual(collection.mode.itemText(0), '视频 + 信息')
+        self.assertEqual(collection.mode.itemText(0), '视频 + 信息 + 封面')
 
         settings.save_metadata.click()
         reopened = VideoWorkbench(root_dir=self.directory)
@@ -282,7 +282,7 @@ class WorkbenchTests(unittest.TestCase):
         self.addCleanup(reopened.close)
         self.assertTrue(reopened.settings_page.create_video_folder.isChecked())
         self.assertFalse(reopened.settings_page.save_metadata.isChecked())
-        self.assertEqual(reopened.collection.mode.currentText(), '仅视频')
+        self.assertEqual(reopened.collection.mode.currentText(), '视频 + 封面')
 
     def test_sidebar_entry_points_and_persisted_layout(self):
         window, layout = self.window, self.config['layout']
@@ -512,7 +512,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_existing_navigation_and_preview_playback_routes(self):
         window = self.window
-        self.assertEqual(tuple(window.nav_buttons), ('collect', 'queue', 'history', 'logs', 'theme', 'settings', 'about'))
+        self.assertEqual(tuple(window.nav_buttons), ('collect', 'queue', 'history', 'logs', 'data', 'theme', 'settings', 'about'))
         window.nav_buttons['settings'].click()
         self.assertEqual(window.active_page, 'settings')
         page = window.settings_page

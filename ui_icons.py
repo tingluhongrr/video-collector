@@ -47,6 +47,13 @@ def navigation_icon(name, color, size=18):
               (10.5, 2.5), (10.5, 6), (14, 6)])
         line([(6.5, 9), (11.5, 9)])
         line([(6.5, 12), (11.5, 12)])
+    elif name == 'data':
+        ellipse((3, 2.5, 15, 7.5))
+        for x in (3, 15):
+            line([(x, 5), (x, 13)])
+        for y in (9, 13):
+            draw.arc(tuple(round(v * unit) for v in (3, y - 2.5, 15, y + 2.5)),
+                     0, 180, fill=color, width=stroke)
     elif name == 'settings':
         for y, knob in ((4.5, 7), (9, 11), (13.5, 6)):
             line([(2.5, y), (knob - 1.6, y)])

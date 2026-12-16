@@ -92,7 +92,7 @@ def self_test(output):
             result['version_labels'] = (f'v{APP_VERSION}' in result['window_title']
                                         and result['about_version'] == f'视频采集器 v{APP_VERSION}')
             result['pages'] = {}
-            for page in ('collect', 'queue', 'history', 'settings', 'about'):
+            for page in ('collect', 'queue', 'history', 'data', 'settings', 'about'):
                 window.navigate(page)
                 application.processEvents()
                 result['pages'][page] = window.stack.currentWidget().isVisible()
@@ -102,6 +102,7 @@ def self_test(output):
                                        and window.workflow.settings().minimum_quality == 0)
             window.show_download_settings()
             controls = {'create_video_folder': window.settings_page.create_video_folder,
+                        'save_cover': window.settings_page.save_cover,
                         'save_metadata': window.settings_page.save_metadata}
             defaults = {name: control.isChecked() for name, control in controls.items()}
             for name, control in controls.items():
@@ -142,7 +143,9 @@ def self_test(output):
             result['four_pane_layout'] = (all(size > 0 for size in window.collection.columns.sizes())
                                           and window.collection.vertical_split.sizes()[1] > 0)
             result['desktop_controls'] = {
-                'navigation': list(window.nav_buttons) == ['collect', 'queue', 'history', 'logs', 'theme', 'settings', 'about'],
+                'navigation': list(window.nav_buttons) == ['collect', 'queue', 'history', 'logs', 'data', 'theme', 'settings', 'about'],
+                'data_dashboard': 'videos' in window.data_page.stats and 'data' not in window.settings_page._pages,
+                'preflight': bool(window.collection.check_button.text() and window.history.recover_button.text()),
                 'retry': not window.transfer.retry_all_button.isEnabled(),
                 'clipboard_off': not window.settings_page.clipboard_links.isChecked() and not window.clipboard_offer.urls,
                 'tray_off': not window.settings_page.tray_after_download.isChecked(),
@@ -181,9 +184,9 @@ def self_test(output):
                         and result['icon_sidebar'] and result['collapsible_progress']
                         and result['four_pane_layout'] and all(result['desktop_controls'].values())
                         and (not managed or result['managed_storage'])
-                        and file_management['defaults'] == {'create_video_folder': False, 'save_metadata': True}
+                        and file_management['defaults'] == {'create_video_folder': False, 'save_metadata': True, 'save_cover': True}
                         and file_management['saved'] == file_management['forwarded']
-                        == {'create_video_folder': True, 'save_metadata': False})
+                        == {'create_video_folder': True, 'save_metadata': False, 'save_cover': False})
     except Exception:
         result.update(ok=False, error=traceback.format_exc())
     Path(output).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')

@@ -28,6 +28,7 @@ NAVIGATION = (
     ('queue', '下载队列', 'downloads'),
     ('history', '下载历史', 'history'),
     ('logs', '运行日志', 'logs'),
+    ('data', '数据管理', 'data'),
     ('theme', '主题切换', 'theme'),
     ('settings', '设置', 'settings'),
     ('about', '关于', 'about'),
@@ -37,6 +38,7 @@ TOOLBAR_ACTIONS = {
     'collect': ('queue', 'logs'),
     'queue': ('collect', 'logs'),
     'history': ('collect', 'queue'),
+    'data': ('history', 'logs'),
     'settings': ('collect', 'logs'),
     'about': ('collect', 'history'),
 }

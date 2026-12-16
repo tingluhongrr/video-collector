@@ -4,6 +4,7 @@ from datetime import date
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 
 
@@ -112,6 +113,72 @@ def inspect_data(paths):
     if paths.video_dir.parent != paths.video_dir:
         partials(paths.video_dir, paths.video_dir, 1)
     return totals, removable, incomplete
+
+
+def video_usage(paths, rows, incomplete):
+    """Count final files on disk, including videos without history. Never follow a link."""
+    from download_history import final_video_name
+
+    root = paths.video_dir
+    confirmed = {Path(name) for row in rows for name in row.get('confirmed_files', [])}
+    totals = {'videos': [0, 0], 'images': [0, 0]}
+    try:
+        disk = shutil.disk_usage(root)
+    except OSError:
+        disk = None
+        incomplete.add('disk')
+    if root == root.parent:
+        incomplete.add('videos')
+        return None, disk
+    pending = [root]
+    seen = set()
+
+    def include(path, kind):
+        details = path.lstat()
+        if (not stat.S_ISREG(details.st_mode) or details.st_size <= 0
+                or getattr(details, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            return
+        if details.st_nlink > 1:
+            identity = details.st_dev, details.st_ino
+            if identity in seen:
+                return
+            seen.add(identity)
+        totals[kind][0] += 1
+        totals[kind][1] += details.st_size
+
+    while pending:
+        folder = pending.pop()
+        try:
+            if not _plain(folder, True):
+                if folder == root:
+                    incomplete.add('videos')
+                    return None, disk
+                continue
+            with os.scandir(folder) as entries:
+                files = set()
+                for entry in entries:
+                    path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        if path not in (paths.data_dir, paths.cache) and not entry.name.endswith('.vc-range'):
+                            pending.append(path)
+                    elif not entry.is_symlink():
+                        files.add(path)
+            for path in files:
+                if path.suffix.lower() != '.mp4' or path.with_name(path.name + '.vc-verify-pending') in files:
+                    continue
+                try:
+                    if final_video_name(path, confirmed=path in confirmed):
+                        include(path, 'videos')
+                        image = path.with_suffix('.jpg')
+                        if image in files:
+                            include(image, 'images')
+                except OSError:
+                    incomplete.add('videos')
+        except (OSError, RuntimeError):
+            incomplete.add('videos')
+            if folder == root:
+                return None, disk
+    return totals, disk
 
 
 def remove_reviewed(paths, kind, items):

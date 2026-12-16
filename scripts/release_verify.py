@@ -40,6 +40,7 @@ REQUIRED_FILES = {
 }
 REQUIRED_MODULES = {
     'localization', 'translations', 'qt_documents', 'qt_data', 'data_usage',
+    'download_checks', 'qt_preflight',
     'app_version', 'collector', 'dpi_awareness', 'gui', 'workspace_ui', 'site_config',
     'qt_app', 'qt_shell', 'qt_appearance', 'qt_window_state', 'qt_collection',
     'qt_workflow', 'qt_history', 'qt_settings', 'qt_progress', 'qt_transfer',

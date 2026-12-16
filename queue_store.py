@@ -58,6 +58,8 @@ def _preview(info):
 
 def _result(result, state, roots):
     saved = {'status': state}
+    if state == 'downloaded' and result.get('cover_status') in ('saved', 'exists', 'failed', 'unavailable'):
+        saved['cover_status'] = result['cover_status']
     for name in ('error', 'hint'):
         if value := _text(result.get(name)):
             saved[name] = value
@@ -78,7 +80,7 @@ def _result(result, state, roots):
 
 def pack(row, request):
     options = {field: getattr(request, field) for field in OPTIONS}
-    options.update(quality=row['quality'], output=str(request.output))
+    options.update(quality=row['quality'], output=str(request.output), save_cover=request.save_cover)
     preview = _preview(row['preview'])
     data = dict(request=options, preview=preview, url=normalize_url(row['url']), state=row['state'])
     if row.get('download_result') and row['state'] not in ACTIVE:
@@ -94,10 +96,11 @@ def unpack(payload, base):
     data = json.loads(payload)
     options = data['request']
     values = {field: options[field] for field in OPTIONS}
+    values['save_cover'] = options.get('save_cover', base.save_cover)
     output = Path(options['output'])
     roots = (base.output, *(Path(p) for p in base.legacy_video_directories))
     if (output not in roots or '..' in output.parts or not output.is_absolute()
-            or any(type(values[k]) is not bool for k in ('save_metadata', 'create_video_folder', 'force_download'))
+            or any(type(values[k]) is not bool for k in ('save_metadata', 'save_cover', 'create_video_folder', 'force_download'))
             or type(values['interval']) not in (int, float) or not math.isfinite(values['interval'])
             or not re.fullmatch(r'[A-Za-z0-9_-]{0,64}', values['force_download_id'])
             or values['force_download'] != bool(values['force_download_id'])):

@@ -71,6 +71,30 @@ class FileManagementTests(unittest.TestCase):
         with patch.object(YoutubeDL, 'extract_info', autospec=True, side_effect=extract):
             return collect(urls, settings, emit=lambda _: None)
 
+    def test_cover_from_local_http_both_layouts_and_failure_is_independent(self):
+        from PIL import Image
+        Image.new('RGB', (62, 36), 'blue').save(self.fixture / 'cover.png')
+        info = self.info
+        for folders, image in ((False, 'cover.png'), (True, 'cover.png'), (True, 'blue.mp4')):
+            paths = default_paths(self.root / (str(folders) + image))
+            with patch.object(self, 'info', side_effect=lambda url, title: dict(info(url, title), thumbnail=self.base_url + image)):
+                report = self.collect(root=paths.video_dir, data_directory=paths.data_dir, create_video_folder=folders,
+                                      save_metadata=False, save_cover=True)
+            self.assertEqual(report['counts'], {'downloaded': 1}, report)
+            row, = report['items']
+            video = Path(row['confirmed_files'][0])
+            self.assertEqual(video.read_bytes(), (self.fixture / 'blue.mp4').read_bytes())
+            cover = video.with_suffix('.jpg')
+            if image.endswith('.png'):
+                self.assertEqual(row['cover_status'], 'saved')
+                with Image.open(cover) as opened:
+                    self.assertEqual((opened.format, opened.size), ('JPEG', (62, 36)))
+            else:
+                self.assertEqual(row['cover_status'], 'failed')
+                self.assertFalse(cover.exists())
+            self.assertEqual(list(video.parent.glob('.vc-*.tmp')), [])
+            self.assertEqual(row['files'], [str(video)])
+
     def test_name_from_selected_stream_in_both_layouts(self):
         for folders in (False, True):
             root = self.root / str(folders)

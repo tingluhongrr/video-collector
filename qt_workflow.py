@@ -28,6 +28,7 @@ from preview_tasks import PreviewScheduler
 from preview_workflow import fetch_preview_cover, fetch_preview_info, missing_preview_fields
 from security_logging import redact_sensitive
 from site_config import download_file_preferences
+from download_checks import failure_kind
 from updater import update_latest
 from localization import format_count, tr
 
@@ -675,9 +676,13 @@ class Workflow(LiveQueue, BatchWorkflow):
             return False
         return self._retry_downloads([key])
 
-    def failed_downloads(self):
+    def failed_downloads(self, kind=None):
         return [key for key, row in self.downloads.items()
-                if row['state'] == 'failed' and key in self._download_requests]
+                if row['state'] == 'failed' and key in self._download_requests
+                and (kind is None or failure_kind(row.get('download_result') or {}) == kind)]
+
+    def retry_failure_category(self, kind):
+        return self._retry_downloads(self.failed_downloads(kind))
 
     def retry_all_failed(self):
         return self._retry_downloads(self.failed_downloads())
@@ -718,20 +723,28 @@ class Workflow(LiveQueue, BatchWorkflow):
         return True
 
     def redownload_history(self, row):
-        if not self.can_start or not row.get('url'):
-            return None
+        keys = self.redownload_rows([row])
+        return keys[0] if keys else None
+
+    def redownload_rows(self, rows):
+        if not self.can_start or not rows or not all(row.get('url') for row in rows):
+            return []
         try:
             settings = replace(self.settings(), download=True, force_download=True,
                                force_download_id=uuid.uuid4().hex[:12])
         except ValueError as exc:
             self.set_status(str(exc))
-            return None
-        key = 'history-' + uuid.uuid4().hex[:12]
-        item = {'url': row['url'], 'preview': {'url': row['url'], 'title': row.get('title'),
-                'platform': row.get('platform'), 'qualities': []}, 'quality': 'best', 'download_result': dict(row)}
-        self.items[key] = item
-        self._start_download_jobs([(key, dict(item))], settings)
-        return key
+            return []
+        jobs = []
+        for row in rows:
+            key = 'history-' + uuid.uuid4().hex[:12]
+            item = {'url': row['url'], 'preview': {'url': row['url'], 'title': row.get('title'),
+                    'id': row.get('video_id'), 'platform': row.get('platform'), 'qualities': []},
+                    'quality': 'best', 'download_result': dict(row)}
+            self.items[key] = item
+            jobs.append((key, dict(item)))
+        self._start_download_jobs(jobs, settings)
+        return [key for key, _ in jobs]
 
     def _launch_worker(self, target, args=()):
         worker = threading.Thread(target=target, args=args, daemon=True)

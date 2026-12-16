@@ -28,6 +28,7 @@
   "history_data_directories": [],
   "create_video_folder": false,
   "save_metadata": true,
+  "save_cover": true,
   "segment_workers": 4,
   "output_profile": "editing",
   "hardware_encoding": "auto"

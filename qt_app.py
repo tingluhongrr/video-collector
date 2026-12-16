@@ -130,6 +130,8 @@ class VideoWorkbench(WorkbenchShell):
         self.set_page('collect', tr('视频采集'), '', self.collection)
         self.set_page('queue', tr('下载队列'), tr('可随时追加视频，调整等待顺序。未完成的任务会保留到下次启动。'), self.transfer)
         self.set_page('history', tr('下载历史'), tr('查找下载记录与本地视频。'), self.history)
+        self.data_page = self.settings_page.data_page
+        self.set_page('data', tr('数据管理'), tr('查看当前视频目录的磁盘占用，管理本机缓存和日志。'), self.data_page)
         self.set_page('settings', tr('设置'), tr('管理外观、窗口、保存位置和站点连接。'), self.settings_page)
         self.set_page('about', tr('关于'), '', self.make_about_page())
         self.set_navigation_action('logs', self.show_logs)
@@ -187,6 +189,8 @@ class VideoWorkbench(WorkbenchShell):
         return True
 
     def show_settings_category(self, category):
+        if category == 'data':
+            return self.navigate('data')
         self.navigate('settings')
         self.settings_page.select_category(category)
 

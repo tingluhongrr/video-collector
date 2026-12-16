@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QComboBox
 
 from queue_store import FINISHED
+from download_checks import FAILURES, failure_kind
 from qt_collection import ActionRows, TasksPage, STAGES, button, duration, fraction, label, location, open_path, size
 from qt_progress import TransferMeter
 from qt_monitor import SpeedChart
@@ -41,6 +42,9 @@ class TransferPage(TasksPage):
                               (tr('失败与缺失'), {'failed', 'missing_file'}), (tr('已完成'), FINISHED),
                               (tr('取消与跳过'), {'cancelled', 'quality_skipped'})):
             self.state_filter.addItem(title, states)
+        self.state_filter.insertSeparator(self.state_filter.count())
+        for kind, title in FAILURES.items():
+            self.state_filter.addItem(tr('失败') + ' · ' + tr(title), kind)
         self.state_filter.currentIndexChanged.connect(lambda: self.refresh())
         self.moves = {action: button(title, lambda _, move=action: workflow.move_waiting(self.keys(), move))
                       for action, title in (('first', tr('优先下载')), ('up', tr('上移')), ('down', tr('下移')))}
@@ -53,7 +57,7 @@ class TransferPage(TasksPage):
         self.open_button = button(tr('打开文件'), self.open_file)
         self.locate_button = button(tr('打开目录'), self.open_directory)
         self.retry_button = button(tr('重试所选'), self.retry_download)
-        self.retry_all_button = button(tr('重试全部失败项'), workflow.retry_all_failed)
+        self.retry_all_button = button(tr('重试全部失败项'), self.retry_filtered)
         self.redownload_button = button(tr('重新下载'), self.redownload)
         self.actions_row(listing, button(tr('全选'), self.table.selectAll), self.remove_button,
                          self.retry_button, self.retry_all_button, self.open_button, self.locate_button,
@@ -89,7 +93,17 @@ class TransferPage(TasksPage):
     def matching_rows(self):
         states = self.state_filter.currentData()
         self.empty.setText(tr('没有符合筛选条件的任务。') if states else tr('点击“添加任务”粘贴并解析视频链接。'))
+        if isinstance(states, str):
+            return (key for key, row in self.records.items() if row['state'] == 'failed'
+                    and failure_kind(row.get('download_result') or {}) == states)
         return (key for key, row in self.records.items() if not states or row['state'] in states)
+
+    def retry_filtered(self):
+        kind = self.state_filter.currentData()
+        if isinstance(kind, str):
+            self.workflow.retry_failure_category(kind)
+        else:
+            self.workflow.retry_all_failed()
 
     @property
     def records(self):
@@ -144,6 +158,17 @@ class TransferPage(TasksPage):
                  ('failed', tr('失败')), ('missing', tr('原文件未找到')), ('completed', tr('已完成')), ('cancelled', tr('已取消')))
         parts = [f'{counts[key]} {label.lower()}' if language() == 'en' else f'{label} {counts[key]}'
                  for key, label in stats if counts[key]]
+        completed = {}
+        unknown = 0
+        for key, row in self.records.items():
+            if row.get('state') == 'downloaded':
+                lengths = self.verified_sizes(key, row.get('download_result') or {})
+                completed.update(lengths)
+                unknown += int(not lengths)
+        if completed:
+            parts.append(tr('已下载视频合计 {0}').format(size(sum(completed.values()))))
+        if unknown:
+            parts.append(tr('{0} 项大小未知').format(unknown))
         self.transfer_counts.setText(tr('共 {0} 项').format(len(self.records)) + (' · ' + ' · '.join(parts) if parts else ''))
         self.transfer_counts.setVisible(bool(self.records))
         detail = [tr(current_download['status'])] if current_download else []
@@ -195,7 +220,10 @@ class TransferPage(TasksPage):
         self.enable(self.open_button, '' if files else tr('没有可打开的已下载视频。'))
         self.enable(self.locate_button, '' if directory and Path(directory).is_dir() else tr('文件目录尚不可用。'))
         self.enable(self.retry_button, self.workflow.retry_download_reason(selected))
-        failed = len(self.workflow.failed_downloads())
+        category = self.state_filter.currentData()
+        filtered = isinstance(category, str)
+        failed = len(self.workflow.failed_downloads(category if filtered else None))
+        self.retry_all_button.setText(tr('重试此类失败项') if filtered else tr('重试全部失败项'))
         reason = (tr('当前没有下载失败的任务。') if not failed else
                   tr('请先结束当前操作，或继续已暂停的下载。') if not self.workflow.can_start else '')
         self.enable(self.retry_all_button, reason, format_count('按原画质和保存位置重试 {0} 个失败任务。', failed))
@@ -209,7 +237,11 @@ class TransferPage(TasksPage):
         self.enable(self.redownload_button, tr('请先确认画质或跳过。') if chosen else
                     self.workflow.download_disabled_reason([selected] if selected else [], selection=True, force=True))
         result = record.get('download_result') or {}
-        parts = (result.get('error'), result.get('hint'), directory or record.get('target_root'))
+        category = tr(FAILURES[failure_kind(result)]) if record.get('state') == 'failed' else ''
+        cover = {'saved': tr('已保存同名 JPG 封面'), 'exists': tr('已保留同名文件'),
+                 'failed': tr('视频已保存，封面保存失败。'), 'unavailable': tr('视频已保存，站点未提供封面。')}
+        parts = (category, result.get('error'), result.get('hint'), cover.get(result.get('cover_status')),
+                 directory or record.get('target_root'))
         self.result.setText('\n'.join(dict.fromkeys(str(part) for part in parts if part)))
         self.result.setVisible(bool(self.result.text()))
 

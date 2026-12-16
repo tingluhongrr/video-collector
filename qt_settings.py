@@ -110,7 +110,7 @@ class QtSettings(QWidget):
             ('general', tr('常规'), self._build_general), ('download', tr('下载'), self._build_download),
             ('plan', tr('命名与画质'), self._build_plan),
             ('appearance', tr('外观'), self._build_appearance), ('window', tr('窗口'), self._build_window),
-            ('sites', tr('站点'), self._build_sites), ('data', tr('数据管理'), self._build_data),
+            ('sites', tr('站点'), self._build_sites),
             ('updates', tr('组件更新'), self._build_updates),
         ):
             index = self.tabs.addTab(title)
@@ -122,6 +122,7 @@ class QtSettings(QWidget):
             self.outer.addWidget(panel)
             panel.hide()
         self.save_button = self._button(tr('保存设置'), self.save, 'primary')
+        self.data_page = DataPage(self)
         self.cookie_note = self._label('')
         self.cookie_note.hide()
         self.outer.addWidget(self.cookie_note)
@@ -143,8 +144,6 @@ class QtSettings(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh_directories()
-        if self.tabs.tabData(self.tabs.currentIndex()) == 'data':
-            self.data_page.refresh()
         if self.tabs.tabData(self.tabs.currentIndex()) == 'plan':
             self._preview_name()
 
@@ -152,9 +151,7 @@ class QtSettings(QWidget):
         category = self.tabs.tabData(index)
         for key, panel in self._pages.items():
             panel.setVisible(key == category)
-        self.save_button.setVisible(category not in ('general', 'appearance', 'window', 'data'))
-        if category == 'data':
-            self.data_page.refresh()
+        self.save_button.setVisible(category not in ('general', 'appearance', 'window'))
         self.cookie_note.setVisible(category == 'sites' and bool(self.cookie_note.text()))
         if category == 'download':
             if self.path_manager is not None:
@@ -286,6 +283,7 @@ class QtSettings(QWidget):
         preferences = download_file_preferences(config)
         self.create_video_folder = _FileSettingSwitch(tr('每个视频创建独立文件夹'), self.shell)
         self.save_metadata = _FileSettingSwitch(tr('保存视频元数据'), self.shell)
+        self.save_cover = _FileSettingSwitch(tr('同时保存视频封面'), self.shell)
         metadata_help = (tr('保存标题、作者等可用信息，统一放入数据目录的 metadata 文件夹。')
                          if self.path_manager is not None else
                          tr('保存标题、作者等可用信息。视频直接保存时，元数据集中放在 metadata 文件夹。'))
@@ -293,6 +291,7 @@ class QtSettings(QWidget):
             ('create_video_folder', self.create_video_folder,
              tr('开启后按日期和视频建文件夹。关闭后，视频直接保存到下载目录。')),
             ('save_metadata', self.save_metadata, metadata_help),
+            ('save_cover', self.save_cover, tr('在视频旁保存同名 JPG。保留已有图片，清理预览缓存不会删除封面。')),
         ):
             control.setObjectName(key)
             control.setChecked(preferences[key])
@@ -443,9 +442,6 @@ class QtSettings(QWidget):
         self.legacy_directory_note.setVisible(parent is None)
         for key, action in self._directory_open_buttons.items():
             action.setToolTip(str(getattr(paths, key)))
-
-    def _build_data(self, panel):
-        self.data_page = DataPage(self, panel)
 
     def _choose_language(self):
         config = self.shell.config
