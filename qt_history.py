@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from download_history import available_files, load_history, search_history
 from persistence import atomic_json
 from qt_shell import GlassMenu
+from localization import format_count, tr
 
 
 HIDDEN_HISTORY_FILENAME = 'history-hidden.json'
@@ -68,14 +69,14 @@ class HistoryModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return self.columns[section]
+            return tr(self.columns[section])
         return super().headerData(section, orientation, role)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid() or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         row = self.rows[index.row()]
-        values = (row['title'], HISTORY_STATES.get(row['availability'], '仅有下载记录'),
+        values = (row['title'], tr(HISTORY_STATES.get(row['availability'], '仅有下载记录')),
                   row.get('download_date') or '—', row.get('directory') or row.get('output') or '—')
         return values[index.column()]
 
@@ -103,17 +104,17 @@ class QtHistory(QWidget):
         self.outer = QVBoxLayout(self)
         self.outer.setContentsMargins(0, 0, 0, 0)
         self.search = QLineEdit()
-        self.search.setPlaceholderText('搜索标题、链接、编号或路径')
-        self.search.setAccessibleName('搜索下载历史')
+        self.search.setPlaceholderText(tr('搜索标题、链接、编号或路径'))
+        self.search.setAccessibleName(tr('搜索下载历史'))
         self.search.setClearButtonEnabled(True)
         self.filter_delay = QTimer(self)
         self.filter_delay.setSingleShot(True)
         self.filter_delay.setInterval(100)
         self.filter_delay.timeout.connect(self._filter)
         self.search.textChanged.connect(lambda: self.filter_delay.start())
-        self.add_button = self._button('添加旧目录', self.add_directory)
-        self.add_button.setToolTip('添加以前保存视频的根目录。')
-        self.refresh_button = self._button('刷新', self.refresh)
+        self.add_button = self._button(tr('添加旧目录'), self.add_directory)
+        self.add_button.setToolTip(tr('添加以前保存视频的根目录。'))
+        self.refresh_button = self._button(tr('刷新'), self.refresh)
         self.toolbar = QGridLayout()
         self.toolbar.setColumnStretch(0, 1)
         self.toolbar.addWidget(self.search, 0, 0)
@@ -127,7 +128,7 @@ class QtHistory(QWidget):
         self.card_layout.setSpacing(0)
         self.content = QStackedWidget()
         self.table = QTableView()
-        self.table.setAccessibleName('下载历史记录')
+        self.table.setAccessibleName(tr('下载历史记录'))
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -141,25 +142,25 @@ class QtHistory(QWidget):
         self.model = HistoryModel(self.table)
         self.table.setModel(self.model)
         self.content.addWidget(self.table)
-        self.empty = self._label('还没有下载记录。完成下载后可在这里查找文件。')
+        self.empty = self._label(tr('还没有下载记录。完成下载后可在这里查找文件。'))
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.content.addWidget(self.empty)
         self.content.setCurrentWidget(self.empty)
         self.card_layout.addWidget(self.content)
         self.outer.addWidget(self.card, 1)
-        self.summary = self._label('进入此页时会读取下载历史。')
+        self.summary = self._label(tr('进入此页时会读取下载历史。'))
         self.outer.addWidget(self.summary)
         self.details = self._label('')
         self.details.hide()
         self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.outer.addWidget(self.details)
 
-        self.open_button = self._button('打开文件', self.open_selected)
-        self.locate_button = self._button('定位文件夹', self.locate_selected)
-        self.copy_button = self._button('复制路径', self.copy_path)
-        self.redownload_button = self._button('重新下载', self.redownload_selected, 'primary')
-        self.delete_button = self._button('移除记录', self.delete_selected)
-        self.clear_button = self._button('清空历史', self.clear_history, 'danger')
+        self.open_button = self._button(tr('打开文件'), self.open_selected)
+        self.locate_button = self._button(tr('定位文件夹'), self.locate_selected)
+        self.copy_button = self._button(tr('复制路径'), self.copy_path)
+        self.redownload_button = self._button(tr('重新下载'), self.redownload_selected, 'primary')
+        self.delete_button = self._button(tr('移除记录'), self.delete_selected)
+        self.clear_button = self._button(tr('清空历史'), self.clear_history, 'danger')
         self.actions = QGridLayout()
         for index, button in enumerate((self.open_button, self.locate_button, self.copy_button,
                                         self.redownload_button, self.delete_button, self.clear_button)):
@@ -221,8 +222,8 @@ class QtHistory(QWidget):
         roots = tuple(self.roots())
         data_roots = tuple(self.data_roots()) if self.data_roots else ()
         self._loading = True
-        self.summary.setText('正在读取下载历史…')
-        self.empty.setText('正在读取下载历史…')
+        self.summary.setText(tr('正在读取下载历史…'))
+        self.empty.setText(tr('正在读取下载历史…'))
         self.update_actions()
 
         def scan():
@@ -230,7 +231,7 @@ class QtHistory(QWidget):
                 rows = load_history(roots, data_roots=data_roots) if data_roots else load_history(roots)
                 error = ''
             except Exception:
-                rows, error = [], '无法读取历史记录。请检查下载目录和访问权限后刷新。'
+                rows, error = [], tr('无法读取历史记录。请检查下载目录和访问权限后刷新。')
             self._scan_result.emit(rows, error)
 
         self._worker = threading.Thread(target=scan, name='download-history', daemon=True)
@@ -272,11 +273,11 @@ class QtHistory(QWidget):
                     retained.select(cell, cell)
             flags = QItemSelectionModel.SelectionFlag
             self.table.selectionModel().select(retained, flags.Select | flags.Rows)
-        self.empty.setText('没有匹配的记录。可尝试其他关键词。' if query.strip()
-                           else '还没有下载记录。完成下载后可在这里查找文件。')
+        self.empty.setText(tr('没有匹配的记录。可尝试其他关键词。') if query.strip()
+                           else tr('还没有下载记录。完成下载后可在这里查找文件。'))
         self.content.setCurrentWidget(self.table if visible else self.empty)
         if not self._loading:
-            self.summary.setText(f'显示 {len(visible)} / {len(rows)} 条记录')
+            self.summary.setText(format_count('显示 {0} / {1} 条记录', len(visible), len(rows)))
         self.update_actions()
 
     def _selected(self):
@@ -294,26 +295,26 @@ class QtHistory(QWidget):
     def update_actions(self, *_):
         selected = self._selected()
         row = selected[0] if len(selected) == 1 else {}
-        single = '' if row else '请选择一条记录。'
+        single = '' if row else tr('请选择一条记录。')
         full_file = row.get('availability') == 'available'
         has_path = bool(row.get('files') or row.get('directory'))
-        self._action(self.open_button, '打开已下载的 MP4 文件。', single or ('' if full_file else '原位置未找到视频文件。'))
-        self._action(self.locate_button, '在文件资源管理器中定位。', single or ('' if has_path else '记录没有保存路径。'))
-        self._action(self.copy_button, '将保存路径复制到剪贴板。', single or ('' if has_path else '记录没有保存路径。'))
-        redownload_reason = single or ('旧记录没有原始链接。' if not row.get('url') else self.busy_reason())
-        self._action(self.redownload_button, '使用原链接重新下载。', redownload_reason)
-        loading = '历史记录正在读取。' if self._loading else ''
-        self._action(self.refresh_button, '重新读取已知保存目录。', loading)
-        self._action(self.delete_button, '移除所选记录，保留下载文件。', loading or ('' if selected else '请至少选择一条记录。'))
-        self._action(self.clear_button, '移除全部历史记录，保留下载文件。',
-                     loading or ('' if self._remaining_count else '没有可清空的记录。'))
+        self._action(self.open_button, tr('打开已下载的 MP4 文件。'), single or ('' if full_file else tr('原位置未找到视频文件。')))
+        self._action(self.locate_button, tr('在文件资源管理器中定位。'), single or ('' if has_path else tr('记录没有保存路径。')))
+        self._action(self.copy_button, tr('将保存路径复制到剪贴板。'), single or ('' if has_path else tr('记录没有保存路径。')))
+        redownload_reason = single or (tr('旧记录没有原始链接。') if not row.get('url') else self.busy_reason())
+        self._action(self.redownload_button, tr('使用原链接重新下载。'), redownload_reason)
+        loading = tr('历史记录正在读取。') if self._loading else ''
+        self._action(self.refresh_button, tr('重新读取已知保存目录。'), loading)
+        self._action(self.delete_button, tr('移除所选记录，保留下载文件。'), loading or ('' if selected else tr('请至少选择一条记录。')))
+        self._action(self.clear_button, tr('移除全部历史记录，保留下载文件。'),
+                     loading or ('' if self._remaining_count else tr('没有可清空的记录。')))
         message = ''
         if row:
-            source = row.get('url') or '旧记录未保留原链接'
-            location = row.get('directory') or row.get('output') or '旧记录未保留保存位置'
+            source = row.get('url') or tr('旧记录未保留原链接')
+            location = row.get('directory') or row.get('output') or tr('旧记录未保留保存位置')
             message = f'{source}\n{location}'
         elif selected:
-            message = f'已选择 {len(selected)} 条记录。'
+            message = format_count('已选择 {0} 条记录。', len(selected))
         self.details.setText(message)
         self.details.setVisible(bool(message))
 
@@ -343,7 +344,7 @@ class QtHistory(QWidget):
 
     def add_directory(self):
         selected = QFileDialog.getExistingDirectory(
-            self, '选择以前的视频保存根目录', '',
+            self, tr('选择以前的视频保存根目录'), '',
             options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog,
         )
         if selected:
@@ -354,7 +355,7 @@ class QtHistory(QWidget):
         if row := self._single():
             files = available_files(row)
             if not files or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(files[0]))):
-                self.shell.set_status('无法打开视频文件。请检查保存目录，或从历史页重新下载。')
+                self.shell.set_status(tr('无法打开视频文件。请检查保存目录，或从历史页重新下载。'))
 
     def locate_selected(self):
         if row := self._single():
@@ -369,14 +370,14 @@ class QtHistory(QWidget):
                     return
             except (OSError, ValueError):
                 pass
-            self.shell.set_status('原文件夹未找到。可添加移动后的视频所在目录，再刷新历史。')
+            self.shell.set_status(tr('原文件夹未找到。可添加移动后的视频所在目录，再刷新历史。'))
 
     def copy_path(self):
         if row := self._single():
             path = row['files'][0] if row.get('files') else row.get('directory')
             if path:
                 QApplication.clipboard().setText(path)
-                self.shell.set_status('保存路径已复制。')
+                self.shell.set_status(tr('保存路径已复制。'))
 
     def redownload_selected(self):
         if (row := self._single()) and row.get('url') and not self.busy_reason():
@@ -384,10 +385,10 @@ class QtHistory(QWidget):
         self.update_actions()
 
     def delete_selected(self):
-        self._hide_rows(self._selected(), '移除记录')
+        self._hide_rows(self._selected(), tr('移除记录'))
 
     def clear_history(self):
-        self._hide_rows(self.rows, '清空历史')
+        self._hide_rows(self.rows, tr('清空历史'))
 
     def _hide_rows(self, rows, title):
         if self._loading:
@@ -395,7 +396,7 @@ class QtHistory(QWidget):
         keys = {history_key(row) for row in rows} - self.hidden
         if not keys:
             return
-        answer = QMessageBox.question(self, title, f'从下载历史移除 {len(keys)} 条记录？下载文件将保留。',
+        answer = QMessageBox.question(self, title, format_count('从列表隐藏 {0} 条记录？视频和原始报告将保留。', len(keys)),
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                      QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
@@ -404,8 +405,8 @@ class QtHistory(QWidget):
         try:
             atomic_json(self.hidden_path, {'hidden': sorted(hidden)})
         except OSError:
-            self.shell.set_status('无法保存历史变更。请检查程序目录权限。')
+            self.shell.set_status(tr('无法保存历史变更。请检查程序目录权限。'))
             return
         self.hidden = hidden
         self._filter()
-        self.shell.set_status(f'已从历史移除 {len(keys)} 条记录。下载文件已保留。')
+        self.shell.set_status(format_count('已从历史移除 {0} 条记录。下载文件已保留。', len(keys)))

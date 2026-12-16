@@ -5,6 +5,7 @@
     "douyin": {"cookies": "", "proxy": ""}
   },
   "update_proxy": "",
+  "ui_language": "default",
   "theme": "light",
   "appearance": {"density": "standard", "scale": 100, "motion": "system", "material": "auto"},
   "window": {"x": null, "y": null, "width": 1200, "height": 800, "maximized": false},

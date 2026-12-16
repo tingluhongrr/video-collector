@@ -17,6 +17,9 @@
 #endif
 #ifndef InstallerName
   #define InstallerName "视频采集器"
+  #define DisplayName "{cm:CollectorDisplayName}"
+#else
+  #define DisplayName InstallerName
 #endif
 #ifndef InstallerOutputDir
   #define InstallerOutputDir ProjectDir + "\dist"
@@ -30,9 +33,9 @@
 [Setup]
 ; AppId 固定，后续版本安装到同一位置并保留用户设置。
 AppId={#InstallerAppId}
-AppName={#AppName}
+AppName={#DisplayName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} v{#AppVersion}
+AppVerName={#DisplayName} v{#AppVersion}
 AppPublisher=汀鹭鸿
 #ifdef ValidationBuild
 DefaultDirName={#ValidationInstallDir}
@@ -53,12 +56,13 @@ UsePreviousAppDir=no
 UsePreviousAppDir=yes
 #endif
 UsePreviousTasks=yes
-UninstallDisplayName={#AppName}
+UninstallDisplayName={#DisplayName}
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile={#ProjectDir}\assets\video-collector.ico
 WizardStyle=modern
-LicenseFile={#PayloadDir}\安装协议.txt
-InfoBeforeFile={#PayloadDir}\使用说明.txt
+ShowLanguageDialog=yes
+LanguageDetectionMethod=uilanguage
+UsePreviousLanguage=yes
 OutputDir={#InstallerOutputDir}
 OutputBaseFilename={#InstallerOutputName}
 VersionInfoVersion={#AppVersion}.0
@@ -77,21 +81,53 @@ RestartApplications=no
 Uninstallable=yes
 
 [Languages]
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"; LicenseFile: "{#PayloadDir}\documents\zh-CN\agreement.txt"; InfoBeforeFile: "{#PayloadDir}\documents\zh-CN\guide.txt"
+Name: "chinesetrad"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"; LicenseFile: "{#PayloadDir}\documents\zh-TW\agreement.txt"; InfoBeforeFile: "{#PayloadDir}\documents\zh-TW\guide.txt"
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "{#PayloadDir}\documents\en\agreement.txt"; InfoBeforeFile: "{#PayloadDir}\documents\en\guide.txt"
 
 [Messages]
-WizardLicense=非商业使用许可与免责声明
-LicenseLabel=请阅读本软件的使用范围及免责声明。
-LicenseLabel3=本软件及获取的视频仅供个人学习、研究，禁止商用。请重点阅读责任限制、第三方许可及历史许可条款。
-LicenseAccepted=我已阅读并同意上述许可及免责声明(&A)
-LicenseNotAccepted=我不同意(&D)
+chinesesimp.WizardLicense=使用许可与隐私说明
+chinesesimp.LicenseLabel=请阅读使用范围、免责声明和隐私说明。
+chinesesimp.LicenseLabel3=软件与所得视频禁止商用。个人可依许可非商业分发软件，修改版须标注修改并保留许可。
+chinesesimp.LicenseAccepted=我已阅读并同意许可协议(&A)
+chinesesimp.LicenseNotAccepted=我不同意(&D)
+chinesetrad.WizardLicense=使用授權與隱私權說明
+chinesetrad.LicenseLabel=請閱讀使用範圍、免責聲明和隱私權說明。
+chinesetrad.LicenseLabel3=軟體及取得的影片禁止商用。個人可依授權非商業散布軟體，修改版須註明修改內容並保留授權。
+chinesetrad.LicenseAccepted=我已閱讀並同意授權條款(&A)
+chinesetrad.LicenseNotAccepted=我不同意(&D)
+english.WizardLicense=License and privacy notice
+english.LicenseLabel=Read the terms, disclaimer and privacy notice.
+english.LicenseLabel3=No commercial use of the app or videos. Individuals may share the app free of charge under the license. Retain notices and identify changes.
+english.LicenseAccepted=I &accept the license agreement
+english.LicenseNotAccepted=I &do not accept
+
+[CustomMessages]
+chinesesimp.CollectorDisplayName=视频采集器
+chinesetrad.CollectorDisplayName=影片擷取器
+english.CollectorDisplayName=VideoCollector
+chinesesimp.ViewOriginal=查看简体中文原文
+chinesetrad.ViewOriginal=檢視簡體中文原文
+english.ViewOriginal=View original in Simplified Chinese
+chinesesimp.CloseOriginal=关闭
+chinesetrad.CloseOriginal=關閉
+english.CloseOriginal=Close
+chinesesimp.LaunchApp=启动 VideoCollector
+chinesetrad.LaunchApp=啟動 VideoCollector
+english.LaunchApp=Launch VideoCollector
 
 #ifndef ValidationBuild
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 #endif
 
 [Files]
+Source: "{#PayloadDir}\documents\zh-CN\agreement.txt"; DestName: "vc-original.txt"; Flags: dontcopy
+Source: "{#PayloadDir}\documents\*"; DestDir: "{app}\documents"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\隐私说明.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\documents\zh-CN\language.txt"; DestDir: "{app}"; DestName: "ui-language.txt"; Languages: chinesesimp; Flags: ignoreversion
+Source: "{#PayloadDir}\documents\zh-TW\language.txt"; DestDir: "{app}"; DestName: "ui-language.txt"; Languages: chinesetrad; Flags: ignoreversion
+Source: "{#PayloadDir}\documents\en\language.txt"; DestDir: "{app}"; DestName: "ui-language.txt"; Languages: english; Flags: ignoreversion
 ; 只打包发行文件；用户的设置、Cookie、更新与下载内容由应用自行管理。
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
 #ifdef RuntimeDir
@@ -110,13 +146,67 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: 
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "VideoCollector.Desktop"
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "启动{#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 #endif
 
 ; 不递归删除安装目录，卸载仅移除上面登记的程序文件和快捷方式。
 
-#if Defined(RuntimeDir) && (AppVersion == "1.3.1" || AppVersion == "1.3.2" || AppVersion == "1.3.3" || AppVersion == "1.3.4" || AppVersion == "1.3.5" || AppVersion == "1.4.0")
 [Code]
+procedure ViewOriginal(Sender: TObject);
+var
+  Original: TSetupForm;
+  Memo: TNewMemo;
+  CloseButton: TNewButton;
+begin
+  if not FileExists(ExpandConstant('{tmp}\vc-original.txt')) then
+    ExtractTemporaryFile('vc-original.txt');
+  Original := CreateCustomForm(WizardForm.ClientWidth, WizardForm.ClientHeight, False, True);
+  try
+    Original.Caption := CustomMessage('ViewOriginal');
+    Original.ClientWidth := WizardForm.ClientWidth;
+    Original.ClientHeight := WizardForm.ClientHeight;
+    Original.Position := poScreenCenter;
+    CloseButton := TNewButton.Create(Original);
+    CloseButton.Parent := Original;
+    CloseButton.Caption := CustomMessage('CloseOriginal');
+    CloseButton.SetBounds(Original.ClientWidth - ScaleX(105), Original.ClientHeight - ScaleY(38),
+                          ScaleX(92), ScaleY(26));
+    CloseButton.ModalResult := mrOK;
+    CloseButton.Cancel := True;
+    CloseButton.Default := True;
+    Memo := TNewMemo.Create(Original);
+    Memo.Parent := Original;
+    Memo.ReadOnly := True;
+    Memo.ScrollBars := ssVertical;
+    Memo.WordWrap := True;
+    Memo.SetBounds(ScaleX(12), ScaleY(12), Original.ClientWidth - ScaleX(24),
+                   CloseButton.Top - ScaleY(22));
+    Memo.Lines.LoadFromFile(ExpandConstant('{tmp}\vc-original.txt'));
+    Original.ShowModal;
+  finally
+    Original.Free;
+  end;
+end;
+
+procedure InitializeWizard;
+var
+  OriginalButton: TNewButton;
+begin
+  if ActiveLanguage <> 'chinesesimp' then
+  begin
+    OriginalButton := TNewButton.Create(WizardForm);
+    OriginalButton.Parent := WizardForm.LicenseMemo.Parent;
+    OriginalButton.Caption := CustomMessage('ViewOriginal');
+    with WizardForm.LicenseMemo do
+    begin
+      Height := Height - ScaleY(33);
+      OriginalButton.SetBounds(Left, Top + Height + ScaleY(3), Width, ScaleY(26));
+    end;
+    OriginalButton.OnClick := @ViewOriginal;
+  end;
+end;
+
+#if Defined(RuntimeDir) && (AppVersion == "1.3.1" || AppVersion == "1.3.2" || AppVersion == "1.3.3" || AppVersion == "1.3.4" || AppVersion == "1.3.5" || AppVersion == "1.4.0" || AppVersion == "1.4.1")
 function RuntimeAttributes(FileName: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
 

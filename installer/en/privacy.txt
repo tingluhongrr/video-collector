@@ -1,0 +1,17 @@
+VideoCollector privacy and local data
+
+VideoCollector runs locally and requires no VideoCollector account. Accepting the license does not turn on clipboard detection or automatic browser cookie refresh.
+
+Network activity
+Entering or importing a valid link can automatically request details and artwork from video sites and content services. Downloading a video requires a separate action. These services receive the relevant requests and connection information. A configured proxy may also process requests. Manual yt-dlp updates contact PyPI and its file services. Opening the project or releases page takes you to GitHub in your browser.
+
+Clipboard detection is off by default
+When enabled, VideoCollector reads clipboard text when it changes and detects supported links locally. It adds these links to the collection and requests metadata only after you click Add clipboard links. Turn it off in Settings → General.
+
+Login information is optional
+You can import cookies from a file or selected browser. If you enable automatic YouTube cookie refresh, an explicit sign-in or verification requirement when fetching details can trigger one retry with cookies from the selected browser. Site requests may carry account information. Disabling cookies and saving stops use of that setting. Existing cookie files may remain. Never share cookies, proxy credentials or logs containing sensitive information.
+
+Storage and removal
+The data folder may contain settings, cookies, cached artwork, component updates, logs, reports, archives and queued tasks. Links, titles, destinations and download options help restore the queue and locate files. The video folder may also contain metadata and partial downloads.
+Clearing completed tasks only removes queue entries. Clearing history hides records and leaves the videos and original reports. Clearing the log view does not delete log files. Settings → Data lets you inspect folders and remove cached covers or older logs.
+Data may remain after uninstall. Check the actual locations, disable the relevant services and exit the app before manual removal. Back up important data and remove only files you no longer need. Keep partial files needed to resume downloads.

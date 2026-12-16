@@ -29,6 +29,7 @@ from preview_workflow import fetch_preview_cover, fetch_preview_info, missing_pr
 from security_logging import redact_sensitive
 from site_config import download_file_preferences
 from updater import update_latest
+from localization import format_count, tr
 
 
 DOWNLOAD_CATEGORIES = {
@@ -37,6 +38,7 @@ DOWNLOAD_CATEGORIES = {
     'failed': 'failed', 'missing_file': 'missing', 'downloaded': 'completed',
     'skipped_archive': 'completed', 'duplicate': 'completed', 'cancelled': 'cancelled',
 }
+PREVIEW_CANCELLED = '已取消解析和封面获取，已取得的信息保留，可单独重试。'
 METADATA_DISABLED_REASON = '请在“下载文件管理”中开启“保存视频元数据”后再保存信息。'
 ACTIVE_TRANSFER_STAGES = {
     'extracting': '准备下载', 'downloading': '下载中', 'processing': '正在处理文件',
@@ -72,7 +74,7 @@ class Workflow(LiveQueue, BatchWorkflow):
         self.progress = {}
         self.speed_samples = deque(maxlen=301)
         self._speed_key = None
-        self.status = UPDATE_NOTICE or '准备好了，添加链接即可开始。'
+        self.status = UPDATE_NOTICE or tr('准备好了，添加链接即可开始。')
         self.running, self.task_kind = False, None
         self.paused_jobs, self.paused_settings = [], None
         self.events = queue.Queue()
@@ -160,7 +162,7 @@ class Workflow(LiveQueue, BatchWorkflow):
     def settings(self):
         output = str(self.output).strip()
         if not output:
-            raise ValueError('请选择保存目录。')
+            raise ValueError(tr('请选择保存目录。'))
         return Settings(output=Path(output), download=self.download_mode,
                         site_profiles=copy.deepcopy(self.config.get('sites', {})),
                         segment_workers=self.config.get('segment_workers', 4),
@@ -174,7 +176,7 @@ class Workflow(LiveQueue, BatchWorkflow):
     def set_paths(self, paths):
         switching = self.paths is not None and self.paths.data_dir != paths.data_dir
         if switching and (self.running or self.paused_jobs):
-            raise ValueError('请先完成或取消当前下载队列。')
+            raise ValueError(tr('请先完成或取消当前下载队列。'))
         if self._own_cover_cache and self.paths.data_dir != paths.data_dir:
             self._cover_cache = CoverCache(paths.cache / 'covers')
         self.paths = paths
@@ -235,7 +237,7 @@ class Workflow(LiveQueue, BatchWorkflow):
             settings = self.settings()
             urls, errors = parse_inputs(text)
             if not urls and not errors and not automatic:
-                raise ValueError('请先粘贴视频链接。')
+                raise ValueError(tr('请先粘贴视频链接。'))
         except ValueError as exc:
             self.set_status(str(exc))
             return []
@@ -270,9 +272,9 @@ class Workflow(LiveQueue, BatchWorkflow):
         if jobs:
             self._start_preview_jobs(jobs, settings)
         elif duplicate_count:
-            self.set_status(f'未添加新视频，忽略 {duplicate_count} 个已有链接。')
+            self.set_status(format_count('未添加新视频，忽略 {0} 个已有链接。', duplicate_count))
         elif errors and not automatic:
-            self.set_status('请检查队列中的无效链接。')
+            self.set_status(tr('请检查队列中的无效链接。'))
         if jobs or errors and not automatic:
             self.changed.emit()
         if jobs and self.queue_open:
@@ -346,7 +348,7 @@ class Workflow(LiveQueue, BatchWorkflow):
             if scheduler.submit_info(key, generation, source, settings):
                 self._preview_activity = True
         if self.preview_busy:
-            self.set_status('正在后台解析视频信息。信息就绪即可下载，封面独立获取。')
+            self.set_status(tr('正在后台解析视频信息。信息就绪即可下载，封面独立获取。'))
 
     def _retry_jobs(self, keys, *, refresh):
         for key in keys:
@@ -553,15 +555,15 @@ class Workflow(LiveQueue, BatchWorkflow):
 
     def remove_disabled_reason(self, keys):
         if self._closing:
-            return '程序正在关闭。'
+            return tr('程序正在关闭。')
         if not keys:
-            return '请先选择任务。'
+            return tr('请先选择任务。')
         if self.running and self.stop.is_set():
-            return '正在暂停或取消，请稍候。'
+            return tr('正在暂停或取消，请稍候。')
         if self.running and self.task_kind != 'download':
-            return '请等待当前操作结束。'
+            return tr('请等待当前操作结束。')
         if self.running and not any(key != self.active_download_key for key in keys):
-            return '当前任务正在处理。可先取消下载，结束后再删除。'
+            return tr('当前任务正在处理。可先取消下载，结束后再删除。')
         return ''
 
     def remove(self, keys):
@@ -617,31 +619,31 @@ class Workflow(LiveQueue, BatchWorkflow):
         return [key for key in self.items if key not in self.downloads]
 
     def metadata_disabled_reason(self):
-        return (METADATA_DISABLED_REASON
+        return (tr(METADATA_DISABLED_REASON)
                 if not self.download_mode and not download_file_preferences(self.config)['save_metadata'] else '')
 
     def download_disabled_reason(self, keys, *, selection=False, force=False):
         if self._closing:
-            return '程序正在关闭。'
+            return tr('程序正在关闭。')
         if self.queue_open and force:
-            return '请在当前队列结束后重新下载。'
+            return tr('请在当前队列结束后重新下载。')
         if not self.can_submit:
-            return '请等待当前任务结束。'
+            return tr('请等待当前任务结束。')
         if self.directory_busy():
-            return '正在复制旧目录数据，请等待迁移完成。'
+            return tr('正在复制旧目录数据，请等待迁移完成。')
         if not force and not self.queue_open and (reason := self.metadata_disabled_reason()):
             return reason
         if not keys:
-            return '请先选择任务。' if selection else '请先添加视频链接，解析完成后即可下载。'
+            return tr('请先选择任务。') if selection else tr('请先添加视频链接，解析完成后即可下载。')
         if any(self._downloadable(key) for key in keys):
             return ''
         if self.queue_open and any(key in self.downloads for key in keys):
-            return '任务已在下载队列中，请选择新解析的视频。'
+            return tr('任务已在下载队列中，请选择新解析的视频。')
         if any(self.items.get(key, {}).get('parse_state') == '解析失败' for key in keys):
-            return '尚无解析成功的任务，可右键重试。'
+            return tr('尚无解析成功的任务，可右键重试。')
         if all(self.items.get(key, {}).get('duplicate_of') for key in keys):
-            return '选中任务与队列中的视频重复，请选择原任务。'
-        return '解析完成后即可下载。'
+            return tr('选中任务与队列中的视频重复，请选择原任务。')
+        return tr('解析完成后即可下载。')
 
     def start_download(self, keys, *, force=False):
         keys = list(dict.fromkeys(keys))
@@ -663,9 +665,9 @@ class Workflow(LiveQueue, BatchWorkflow):
 
     def retry_download_reason(self, key):
         if not self.can_start:
-            return '请等待当前任务结束，或继续已暂停的下载。'
+            return tr('请等待当前任务结束，或继续已暂停的下载。')
         if self.downloads.get(key, {}).get('state') not in ('failed', 'cancelled'):
-            return '请选择一项失败或已取消的下载任务。'
+            return tr('请选择一项失败或已取消的下载任务。')
         return ''
 
     def retry_download(self, key):
@@ -703,7 +705,7 @@ class Workflow(LiveQueue, BatchWorkflow):
                     hint = result.get('hint', '').removesuffix('请在下载队列确认或跳过。')
                     item['download_result'] = dict(result, status=state, hint=hint + '已手动跳过。')
                     item['progress'] = {'key': key, 'stage': state}
-            self.set_status(f'已跳过 {len(pending)} 项，剩余 {len(self.pending_quality())} 项待确认。')
+            self.set_status(tr('已跳过 {0} 项，剩余 {1} 项待确认。').format(len(pending), len(self.pending_quality())))
             self._save_queue()
             self.changed.emit()
         return True
@@ -755,7 +757,7 @@ class Workflow(LiveQueue, BatchWorkflow):
         with self._queue_lock:
             self._active_download_key = None
             self._removed_download_keys.clear()
-        self._begin('download' if settings.download else 'metadata', f'已开始处理 {len(jobs)} 个视频')
+        self._begin('download' if settings.download else 'metadata', format_count('已开始处理 {0} 个视频', len(jobs)))
         for key, job in jobs:
             self._set_row_status(key, '等待保存信息', 'metadata_waiting')
             self.items[key].pop('progress', None)
@@ -785,7 +787,7 @@ class Workflow(LiveQueue, BatchWorkflow):
             if key := self.active_download_key:
                 self.items[key].pop('progress', None)
             self.progress = {'stage': 'pausing'}
-            self.set_status('正在暂停，已下载部分会保留。')
+            self.set_status(tr('正在暂停，已下载部分会保留。'))
             self.changed.emit()
         return True
 
@@ -797,7 +799,7 @@ class Workflow(LiveQueue, BatchWorkflow):
             if key := self.active_download_key:
                 self.items[key].pop('progress', None)
             self.progress = {'stage': 'stopping'}
-            self.set_status('正在停止网络请求与文件处理，已下载部分会保留。')
+            self.set_status(tr('正在停止网络请求与文件处理，已下载部分会保留。'))
         elif self.paused_jobs:
             for key, _ in self.paused_jobs:
                 self._set_row_status(key, '已取消', 'cancelled')
@@ -807,10 +809,10 @@ class Workflow(LiveQueue, BatchWorkflow):
             self.stop.clear()
             self._save_queue()
             self.progress = {'stage': 'cancelled'}
-            self.set_status('已停止，未完成文件已保留，可重新开始下载。')
+            self.set_status(tr('已停止，未完成文件已保留，可重新开始下载。'))
         else:
             self.cancel_preview(self.items)
-            self.set_status('已取消解析和封面获取，已取得的信息保留，可单独重试。')
+            self.set_status(tr(PREVIEW_CANCELLED))
         self.changed.emit()
         return True
 
@@ -820,7 +822,7 @@ class Workflow(LiveQueue, BatchWorkflow):
     def start_update(self):
         if not self.can_start:
             return False
-        self._begin('update', '正在检查采集组件更新…')
+        self._begin('update', tr('正在检查采集组件更新…'))
         proxy = self.config.get('update_proxy') or None
 
         def worker():
@@ -905,9 +907,9 @@ class Workflow(LiveQueue, BatchWorkflow):
     def _handle_update_finished(self, value):
         self.running, self.task_kind = False, None
         status = value['status']
-        message = ('更新失败，当前版本仍可使用，请检查网络或日志。' if status == 'failed'
-                   else f"已安装 {value['version']}，关闭并重新打开程序后生效。" if status == 'installed'
-                   else f"当前 {value['version']} 已是最新正式版。")
+        message = (tr('更新失败，当前版本仍可使用，请检查网络或日志。') if status == 'failed'
+                   else tr('已安装 {0}，关闭并重新打开程序后生效。').format(value['version']) if status == 'installed'
+                   else tr('当前 {0} 已是最新正式版。').format(value['version']))
         self.set_status(message)
         if not self._closing:
             self.update_finished.emit(value)
@@ -962,9 +964,9 @@ class Workflow(LiveQueue, BatchWorkflow):
             if self.queue_open and not self.stop.is_set():
                 ready = sum(self._downloadable(key) for key in self.items)
                 if ready:
-                    self.set_status(f'已解析 {ready} 个待加入的视频，点击“加入队列”即可追加。')
-            elif self.can_start and not self.status.startswith('已取消'):
-                self.set_status('信息与封面任务已处理。可下载就绪项目，失败项目可单独重试。')
+                    self.set_status(format_count('已解析 {0} 个待加入的视频，点击“加入队列”即可追加。', ready))
+            elif self.can_start and self.status != tr(PREVIEW_CANCELLED):
+                self.set_status(tr('信息与封面任务已处理。可下载就绪项目，失败项目可单独重试。'))
         if changed:
             self.changed.emit()
 
@@ -981,5 +983,5 @@ class Workflow(LiveQueue, BatchWorkflow):
             if self.task_kind == 'download':
                 self._save_queue()
         if not self.can_close:
-            self.set_status('正在等待后台任务结束并关闭窗口…')
+            self.set_status(tr('正在等待后台任务结束并关闭窗口…'))
         self.changed.emit()

@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from qt_collection import size
+from localization import tr
 
 
 class SpeedChart(QWidget):
@@ -21,7 +22,7 @@ class SpeedChart(QWidget):
         self.samples = ()
         self.setSizePolicy(QSizePolicy.Policy.Fixed if compact else QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
-        self.setAccessibleName('下载速度曲线')
+        self.setAccessibleName(tr('下载速度曲线'))
         self.hide()
         shell.appearance_changed.connect(self.rescale)
 
@@ -42,11 +43,11 @@ class SpeedChart(QWidget):
             return
         self.samples = points
         span = math.ceil(points[-1][0] - points[0][0])
-        caption = '下载速度' if active else '上次下载速度'
-        period = f'  ·  近 {span} 秒' if span else ''
+        caption = tr('下载速度') if active else tr('上次下载速度')
+        period = tr('  ·  近 {0} 秒').format(span) if span else ''
         self.caption = f'{caption}{period}'
         self.peak = max(rate for _, rate in points)
-        self.peak_label = f'峰值 {size(self.peak)}/s'
+        self.peak_label = tr('峰值 {0}/s').format(size(self.peak))
         self.setToolTip(self.caption + '  ·  ' + self.peak_label)
         self.setAccessibleDescription(self.toolTip())
         self.update()
@@ -156,7 +157,7 @@ class DiskSpace(QLabel):
         directory = str(row.get('target_root') or self.workflow.output)
         if directory != self._path:
             self._path, self._next, self.free = directory, 0, None
-            self.setText('正在查询磁盘空间…')
+            self.setText(tr('正在查询磁盘空间…'))
             self.setStyleSheet('')
             self.setToolTip(directory)
             self.changed.emit()
@@ -182,10 +183,10 @@ class DiskSpace(QLabel):
     def render_space(self):
         low = self.free is not None and self.free < 1024 ** 3
         drive = Path(self._path).drive
-        prefix = drive if len(drive) == 2 else '视频目录'
-        suffix = '  ·  空间偏低' if low else ''
-        self.setText(f'{prefix} 可用 {size(self.free)}{suffix}')
+        prefix = drive if len(drive) == 2 else tr('视频目录')
+        suffix = tr('  ·  空间偏低') if low else ''
+        self.setText(tr('{0} 可用 {1}{2}').format(prefix, size(self.free), suffix))
         self.setStyleSheet(f'color: {self.shell.metrics.colors.warning};' if low else '')
-        self.setToolTip(f'视频保存位置  {self._path}\n' +
-                        ('无法读取此位置的剩余空间。' if self.free is None else
-                         '可用空间不足 1 GB，建议检查保存位置。' if low else '显示该位置所在磁盘的可用空间。'))
+        self.setToolTip(tr('视频保存位置  {0}\n').format(self._path) +
+                        (tr('无法读取此位置的剩余空间。') if self.free is None else
+                         tr('可用空间不足 1 GB，建议检查保存位置。') if low else tr('显示该位置所在磁盘的可用空间。')))

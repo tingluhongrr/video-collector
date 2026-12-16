@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from collector import error_hint
 from security_logging import redact_sensitive
+from localization import tr
 
 STATUSES = {'downloaded': '已下载', 'metadata_saved': '信息已保存', 'failed': '失败',
             'skipped_archive': '已下载 · 跳过', 'missing_file': '原文件未找到',
@@ -16,17 +17,17 @@ class BatchWorkflow:
     def batch_summary(counts):
         success = counts.get('downloaded', 0) + counts.get('metadata_saved', 0)
         skipped = counts.get('skipped_archive', 0) + counts.get('duplicate', 0)
-        message = f"成功 {success} 个 · 失败 {counts.get('failed', 0)} 个 · 跳过 {skipped} 个"
+        message = tr('成功 {0} 个 · 失败 {1} 个 · 跳过 {2} 个').format(success, counts.get('failed', 0), skipped)
         if counts.get('cancelled', 0):
-            message += f" · 未执行 {counts['cancelled']} 个"
+            message += tr(' · 未执行 {0} 个').format(counts['cancelled'])
         if counts.get('paused', 0):
-            message += f" · 已暂停 {counts['paused']} 个"
+            message += tr(' · 已暂停 {0} 个').format(counts['paused'])
         if counts.get('missing_file', 0):
-            message += f" · 原文件未找到 {counts['missing_file']} 个"
+            message += tr(' · 原文件未找到 {0} 个').format(counts['missing_file'])
         if counts.get('quality_skipped'):
-            message += f" · 画质不足跳过 {counts['quality_skipped']} 个"
+            message += tr(' · 画质不足跳过 {0} 个').format(counts['quality_skipped'])
         if counts.get('quality_pending'):
-            message += f" · 待确认画质 {counts['quality_pending']} 个"
+            message += tr(' · 待确认画质 {0} 个').format(counts['quality_pending'])
         return message
 
     def download_worker(self, jobs, settings, batch_id=None, *, download, collect_info):

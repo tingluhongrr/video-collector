@@ -39,6 +39,7 @@ REQUIRED_FILES = {
     'yt_dlp_ejs/yt/solver/core.min.js', 'yt_dlp_ejs/yt/solver/lib.min.js',
 }
 REQUIRED_MODULES = {
+    'localization', 'translations', 'qt_documents', 'qt_data', 'data_usage',
     'app_version', 'collector', 'dpi_awareness', 'gui', 'workspace_ui', 'site_config',
     'qt_app', 'qt_shell', 'qt_appearance', 'qt_window_state', 'qt_collection',
     'qt_workflow', 'qt_history', 'qt_settings', 'qt_progress', 'qt_transfer',
@@ -105,7 +106,7 @@ def forbidden_member(name):
             or any(part in {'.venv', 'node_modules', 'cookies', '.cache', '.vc-range',
                             '.test-output', '.test-tmp', 'reports'} for part in parts)
             or filename.endswith(('.cookies.txt', '.part', '.mp4', '.mkv', '.webm', '.log'))
-            or filename.startswith('test_'))
+            or filename.startswith(('test_', 'download-queue.sqlite3')))
 
 
 def pe_versions(executable):
@@ -316,14 +317,12 @@ def compile_previous_installer(executable, directory):
     directory.mkdir(parents=True, exist_ok=False)
     stage = inside(directory / 'payload', directory)
     stage.mkdir()
-    for original, name in [(ROOT / 'LICENSE', 'LICENSE.txt'),
-                           (ROOT / 'installer' / '使用说明.txt', '使用说明.txt'),
-                           (ROOT / 'installer' / '免责声明.txt', '免责声明.txt')]:
-        (stage / name).write_text(original.read_text(encoding='utf-8'), encoding='utf-8-sig')
+    # The validation harness reuses the current wizard, with the earlier runtime unchanged.
     prepare_licenses(executable, stage)
-    agreement = stage / '安装协议.txt'
-    agreement.write_text(agreement.read_text(encoding='utf-8-sig').replace(
-        f'视频采集器 v{APP_VERSION} 安装协议', f'视频采集器 v{label} 安装协议（隔离升级基线）'), encoding='utf-8-sig')
+    for agreement in (stage / 'documents').glob('*/agreement.txt'):
+        text = agreement.read_text(encoding='utf-8-sig')
+        agreement.write_text(text.replace(f'v{APP_VERSION}', f'v{label}', 1), encoding='utf-8-sig')
+    shutil.copyfile(stage / 'documents' / 'zh-CN' / 'agreement.txt', stage / '安装协议.txt')
     compiler = find_compiler()
     if compiler is None:
         raise RuntimeError('隔离升级基线缺少 Inno Setup 编译器。')
@@ -368,7 +367,7 @@ def install_cycle(installer, executable, directory, previous_exe=None):
             result['previous_baseline'] = compile_previous_installer(previous_exe, directory / 'previous-build')
             first_command = [result['previous_baseline']['installer'], *command[1:]]
             expected_initial = previous_exe
-        first = run_process([*first_command, f'/LOG={directory / "install.log"}'], directory, env)
+        first = run_process([*first_command, '/LANG=chinesetrad', f'/LOG={directory / "install.log"}'], directory, env)
         result['install'] = first
         installed_exe = inside(installed / 'VideoCollector.exe', directory)
         if first['exit_code'] != 0 or first['timed_out'] or not installed_exe.is_file():
@@ -381,7 +380,12 @@ def install_cycle(installer, executable, directory, previous_exe=None):
             result['initial_runtime_matches_payload'] = runtime_manifest(installed_exe) == runtime_manifest(expected_initial)
             if not result['initial_runtime_matches_payload']:
                 raise RuntimeError('首次安装后的运行库与待验证载荷不一致。')
+        language_file = installed / 'ui-language.txt'
+        result['initial_language'] = language_file.read_text(encoding='ascii').strip()
         synthetic = {
+            'test-downloads/VideoCollector_Data/config/download-queue.sqlite3': 'synthetic queue file sentinel',
+            'test-downloads/VideoCollector_Data/config/settings.json': '{"ui_language":"zh-CN"}',
+            'test-downloads/VideoCollector_Data/cache/transfers/sample/media.mp4.part': 'synthetic resume bytes',
             'settings.json': json.dumps({'theme': 'dark', 'output_directory': str(installed / 'test-downloads'),
                                           'segment_workers': 4}),
             'history-hidden.json': '[]',
@@ -398,7 +402,12 @@ def install_cycle(installer, executable, directory, previous_exe=None):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(data, encoding='utf-8')
             sentinels[relative] = sha256(target)
-        second = run_process([*command, f'/LOG={directory / "upgrade.log"}'], directory, env)
+        second = run_process([*command, '/LANG=english', f'/LOG={directory / "upgrade.log"}'], directory, env)
+        result['upgraded_language'] = language_file.read_text(encoding='ascii').strip()
+        documents = Path(executable).parent / 'documents'
+        files = [file for file in documents.rglob('*.txt') if file.is_file()]
+        result['documents_match'] = len(files) >= 21 and all(
+            sha256(file) == sha256(installed / 'documents' / file.relative_to(documents)) for file in files)
         result['upgrade_from_previous' if previous_exe is not None else 'reinstall_same_version'] = second
         result['data_preserved_after_reinstall'] = all(sha256(installed / name) == digest for name, digest in sentinels.items())
         result['installed_exe_matches_release'] = sha256(installed_exe) == sha256(executable)
@@ -428,7 +437,8 @@ def install_cycle(installer, executable, directory, previous_exe=None):
         result['production_registry_unchanged'] = registry_snapshot(PRODUCTION_APP_ID) == production_before
         result['synthetic_file_hashes'] = sentinels
     result['ok'] = (not result.get('error') and result.get('initial_exe_matches_payload') and result.get('installed_exe_matches_release')
-                    and result.get('installed_runtime_matches_release')
+                    and result.get('installed_runtime_matches_release') and result.get('documents_match')
+                    and result.get('initial_language') == 'zh-TW' and result.get('upgraded_language') == 'en'
                     and result.get('installed_diagnostics', {}).get('ok')
                     and result.get('data_preserved_after_reinstall') and result['data_preserved_after_uninstall']
                     and result['program_removed'] and result['isolated_registry_removed']
@@ -466,7 +476,16 @@ def main():
             standalone.mkdir()
             copy = inside(standalone / executable.name, output)
             shutil.copyfile(executable, copy)
-            shutil.copytree(executable.parent / '_internal', standalone / '_internal')
+            for folder in ('_internal', 'documents', 'licenses'):
+                source = executable.parent / folder
+                if source.resolve() != source or any(p.resolve() != p for p in source.rglob('*')):
+                    raise ValueError('验证副本不能使用指向其他位置的目录或文件。')
+                shutil.copytree(source, standalone / folder)
+            for name in ('LICENSE.txt', '安装协议.txt', '免责声明.txt', '隐私说明.txt', '使用说明.txt', '第三方许可说明.txt'):
+                source = executable.parent / name
+                if source.resolve() != source:
+                    raise ValueError('文档目录包含指向其他位置的链接。')
+                shutil.copyfile(source, standalone / name)
             result['standalone_sha256'] = sha256(copy)
             result['diagnostics'] = diagnostics(copy, output / 'diagnostics')
             if args.installer:

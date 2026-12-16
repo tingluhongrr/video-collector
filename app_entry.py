@@ -53,9 +53,17 @@ def self_test(output):
         from dpi_awareness import per_monitor_v2, window_dpi
         from path_manager import PathLocator
         from qt_app import VideoWorkbench, create_application
+        from qt_documents import DOCUMENTS, read_document
+        from localization import LANGUAGES, resolve_language
+        from PySide6.QtCore import QLocale
         from site_config import default_config, load_config
 
         application = create_application()
+        result['default_language'] = resolve_language('default', collector.ROOT, QLocale.system().name())
+        result['offline_documents'] = {
+            locale: all(len(read_document(collector.ROOT, kind, locale).strip()) > 150 for kind in DOCUMENTS)
+            for locale in LANGUAGES
+        }
         with TemporaryDirectory(prefix='workbench-startup-', dir=Path(output).resolve().parent) as temporary:
             path = Path(temporary)
             config = default_config()
@@ -164,6 +172,7 @@ def self_test(output):
         result['gui'] = 'ok'
         file_management = result['download_file_management']
         result['ok'] = (len(result['extractors']) == 3 and result['ejs']
+                        and all(result['offline_documents'].values())
                         and result['douyin_compatibility'] and result['bilibili_cdn_fallback']
                         and result['media_validation'] and result['version_labels'] and result['scale'] == 135
                         and result['window_icon'] and all(result['pages'].values()) and result['download_plan']

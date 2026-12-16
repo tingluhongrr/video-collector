@@ -1,4 +1,4 @@
-"""将当前版本的 Windows 程序目录 制作为中文 Windows 安装程序。"""
+"""将当前版本的 Windows 程序目录制作为三语 Windows 安装程序。"""
 from __future__ import annotations
 
 import argparse
@@ -69,13 +69,43 @@ def prepare_licenses(source, stage):
               'yt-dlp 的 Unlicense 允许商用；其原文中的无担保和责任限制也保留。本项目不代表上游项目作出任何额外担保。\n'
               '这些条目不是其他组件许可证的替代；其余第三方组件仍须依各自许可使用。\n\n'
               + '\n\n----------------------------------------\n\n'.join(sections))
-    (stage / '第三方许可说明.txt').write_text(notice, encoding='utf-8-sig')
-    agreement = (f'视频采集器 v{APP_VERSION} 安装协议\n\n'
-                 + (stage / '免责声明.txt').read_text(encoding='utf-8-sig').strip()
-                 + '\n\n========================================\n\n'
-                 + (stage / 'LICENSE.txt').read_text(encoding='utf-8-sig').strip()
-                 + '\n\n========================================\n\n' + notice)
-    (stage / '安装协议.txt').write_text(agreement, encoding='utf-8-sig')
+    prepare_documents(stage, sections, notice)
+
+
+def prepare_documents(stage, sections, notice):
+    """Generate the same readable documents for setup, the app and the portable ZIP."""
+    originals = {'license': ROOT / 'LICENSE', 'guide': ROOT / 'installer/使用说明.txt',
+                 'notice': ROOT / 'installer/免责声明.txt', 'privacy': ROOT / 'installer/隐私说明.txt'}
+    for language, heading, third_party in (
+        ('zh-CN', '视频采集器安装协议', '第三方许可说明'),
+        ('zh-TW', '影片擷取器安裝協議', '第三方授權說明'),
+        ('en', 'VideoCollector setup agreement', 'Third-party notices'),
+    ):
+        src = ROOT / 'installer' / language
+        folder = stage / 'documents' / language
+        folder.mkdir(parents=True, exist_ok=True)
+        parts = {}
+        for name, path in originals.items():
+            if language != 'zh-CN':
+                path = src / f'{name}.txt'
+            parts[name] = path.read_text(encoding='utf-8-sig').strip()
+        third = notice
+        if language != 'zh-CN':
+            explanation = ('第三方元件各自適用原始授權。下列上游條款保留原文。'
+                           if language == 'zh-TW' else
+                           'Each third-party license applies independently. The noncommercial restriction '
+                           'on VideoCollector does not change those rights.')
+            appendix = [s.replace('（上游原始许可与免责声明）', '') for s in sections]
+            third = '\n\n'.join([third_party, explanation, *appendix])
+        parts['third-party'] = third
+        parts['agreement'] = '\n\n'.join([f'{heading} v{APP_VERSION}', parts['notice'], parts['license'],
+                                          parts['privacy'], third])
+        for name, body in parts.items():
+            (folder / f'{name}.txt').write_text(body + '\n', encoding='utf-8-sig')
+        (folder / 'language.txt').write_text(language, encoding='ascii')
+    for source, name in [('license', 'LICENSE'), ('agreement', '安装协议'), ('guide', '使用说明'),
+                         ('privacy', '隐私说明'), ('notice', '免责声明'), ('third-party', '第三方许可说明')]:
+        shutil.copyfile(stage / 'documents' / 'zh-CN' / (source + '.txt'), stage / (name + '.txt'))
 
 
 def find_compiler(explicit=None):
@@ -93,7 +123,8 @@ def find_compiler(explicit=None):
     for version in (7, 6):
         candidates.extend(Path(base) / f'Inno Setup {version}' / 'ISCC.exe' for base in bases if base)
     return next((path for path in candidates if path.is_file()
-                 and (path.parent / 'Languages' / 'ChineseSimplified.isl').is_file()), None)
+                 and all((path.parent / name).is_file() for name in
+                         ('Default.isl', 'Languages/ChineseSimplified.isl', 'Languages/ChineseTraditional.isl'))), None)
 
 
 def main():
@@ -148,11 +179,6 @@ def main():
     build_root.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='installer-stage-', dir=build_root) as staging:
         stage = Path(staging)
-        for original, filename in [(ROOT / 'LICENSE', 'LICENSE.txt'),
-                                   (ROOT / 'installer' / '使用说明.txt', '使用说明.txt'),
-                                   (ROOT / 'installer' / '免责声明.txt', '免责声明.txt')]:
-            # 供安装向导和记事本识别中文编码。
-            (stage / filename).write_text(original.read_text(encoding='utf-8'), encoding='utf-8-sig')
         prepare_licenses(source, stage)
         command = [str(compiler), f'/DAppVersion={APP_VERSION}', f'/DSourceExe={source}', f'/DProjectDir={ROOT}',
                    f'/DPayloadDir={stage}', f'/DRuntimeDir={runtime_dir}', f'/DInstallerOutputDir={output_dir}', f'/DInstallerOutputName={target.stem}']

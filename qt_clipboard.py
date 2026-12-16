@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from collector import parse_inputs
 from qt_collection import button
+from localization import tr
 
 
 class ClipboardOffer(QWidget):
@@ -19,7 +20,7 @@ class ClipboardOffer(QWidget):
         layout.setSpacing(2)
         self.add = button('', self.accept, 'primary')
         self.dismiss = button('×', self.clear, 'subtle')
-        self.dismiss.setToolTip('忽略本次剪贴板链接')
+        self.dismiss.setToolTip(tr('忽略本次剪贴板链接'))
         self.dismiss.setAccessibleName(self.dismiss.toolTip())
         layout.addWidget(self.add)
         layout.addWidget(self.dismiss)
@@ -67,9 +68,9 @@ class ClipboardOffer(QWidget):
         if not self.urls:
             self.clear()
             return
-        self.add.setText(f'添加剪贴板链接 ({len(self.urls)})')
+        self.add.setText(tr('添加剪贴板链接 ({0})').format(len(self.urls)))
         self.add.setEnabled(self.workflow.can_preview)
-        self.add.setToolTip('添加到视频采集并解析' if self.add.isEnabled() else '当前操作结束后可添加')
+        self.add.setToolTip(tr('添加到视频采集并解析') if self.add.isEnabled() else tr('当前操作结束后可添加'))
         self.show()
 
     def accept(self):

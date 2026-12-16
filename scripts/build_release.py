@@ -51,6 +51,29 @@ def run_stage(directory, stage, script, *arguments):
     return {'exit_code': completed.returncode, 'ok': completed.returncode == 0}
 
 
+def verify_and_package(output, audit_dir, installer, report):
+    """Use the same built executable for diagnostics, installer and portable files."""
+    if not all(report[stage]['ok'] for stage in ('source', 'tests', 'exe_build')):
+        raise RuntimeError('A successful build and regression report are required.')
+    executable = output / EXE_NAME / f'{EXE_NAME}.exe'
+    report['frozen_audit'] = run_stage(output, 'frozen-audit', 'scripts/release_verify.py',
+                                       '--exe', executable, '--output', audit_dir)
+    audit_report = audit_dir / 'release-verification.json'
+    if audit_report.is_file():
+        (output / 'release-verification.json').write_bytes(audit_report.read_bytes())
+    if not report['frozen_audit']['ok']:
+        raise RuntimeError('Frozen EXE verification failed; see frozen-audit.log and release-verification.json.')
+    if installer:
+        report['installer_build'] = run_stage(output, 'installer-build', 'build_installer.py',
+                                              '--source-exe', executable, '--output-dir', output)
+        if not report['installer_build']['ok']:
+            raise RuntimeError('Installer build failed; see installer-build.log.')
+    portable = shutil.make_archive(str(output / (EXE_NAME + '-Portable')), 'zip',
+                                   root_dir=output, base_dir=EXE_NAME)
+    report['portable'] = Path(portable).name
+    report['ok'] = True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, help='New output directory; existing releases are not overwritten')
@@ -73,23 +96,7 @@ def main():
         report['exe_build'] = run_stage(output, 'exe-build', 'build_exe.py', '--dist-dir', output)
         if not report['exe_build']['ok']:
             raise RuntimeError('EXE build failed; see exe-build.log.')
-        executable = output / EXE_NAME / f'{EXE_NAME}.exe'
-        report['frozen_audit'] = run_stage(output, 'frozen-audit', 'scripts/release_verify.py',
-                                           '--exe', executable, '--output', audit_dir)
-        audit_report = audit_dir / 'release-verification.json'
-        if audit_report.is_file():
-            (output / 'release-verification.json').write_bytes(audit_report.read_bytes())
-        if not report['frozen_audit']['ok']:
-            raise RuntimeError('Frozen EXE verification failed; see frozen-audit.log and release-verification.json.')
-        if args.installer:
-            report['installer_build'] = run_stage(output, 'installer-build', 'build_installer.py',
-                                                  '--source-exe', executable, '--output-dir', output)
-            if not report['installer_build']['ok']:
-                raise RuntimeError('Installer build failed; see installer-build.log.')
-        portable = shutil.make_archive(str(output / (EXE_NAME + '-Portable')), 'zip',
-                                       root_dir=output, base_dir=EXE_NAME)
-        report['portable'] = Path(portable).name
-        report['ok'] = True
+        verify_and_package(output, audit_dir, args.installer, report)
     except Exception as exc:
         report['error'] = f'{type(exc).__name__}: {exc}'
     finally:

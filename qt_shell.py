@@ -20,6 +20,7 @@ from qt_appearance import Appearance, THEME_MODES, apply_application_appearance
 from qt_window_state import WindowState
 from site_config import default_config, layout_preferences
 from ui_icons import navigation_icon
+from localization import tr
 
 
 NAVIGATION = (
@@ -381,6 +382,7 @@ class WorkbenchShell(QMainWindow):
         group.setExclusive(True)
         self.theme_actions = {}
         for key, text in THEME_MODES.items():
+            text = tr(text)
             action = self.theme_menu.addAction(text)
             action.setCheckable(True)
             action.triggered.connect(lambda _checked=False, mode=key: self.set_theme(mode))
@@ -440,6 +442,7 @@ class WorkbenchShell(QMainWindow):
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         for key, label, _icon in NAVIGATION:
+            label = tr(label)
             if key == 'theme':
                 self.nav_layout.addStretch(1)
             button = _SidebarButton(self, label, menu)
@@ -485,6 +488,7 @@ class WorkbenchShell(QMainWindow):
         self.toolbar_layout.addWidget(headings, 1)
         self.toolbar_buttons = {}
         for key, label, _ in NAVIGATION:
+            label = tr(label)
             if key not in ('collect', 'queue', 'history', 'logs'):
                 continue
             button = QToolButton(self.toolbar)
@@ -585,7 +589,7 @@ class WorkbenchShell(QMainWindow):
         self.config['theme'] = theme
         self.apply_appearance()
         if self.save_preferences():
-            self.set_status(f'主题已切换为{THEME_MODES[theme]}。')
+            self.set_status(tr('主题已切换为{0}。').format(tr(THEME_MODES[theme])))
 
     def set_page(self, key, title, description, widget):
         if key not in self.nav_buttons or key in NAVIGATION_ACTIONS:
@@ -627,7 +631,7 @@ class WorkbenchShell(QMainWindow):
         return True
 
     def set_status(self, text):
-        self.status_label.set_message(str(text or ''))
+        self.status_label.set_message(tr(str(text or '')))
 
     def apply_appearance(self):
         self.metrics = Appearance.from_config(self.config)
@@ -706,8 +710,8 @@ class WorkbenchShell(QMainWindow):
         moving = animate and m.animations_enabled and self.isVisible() and abs(current - target) > 1
         handle = self.shell_splitter.handle(1)
         handle.setEnabled(not compact and not moving)
-        handle.setToolTip('拖动可调整侧边栏宽度' if handle.isEnabled() else '')
-        toggle_text = '展开侧边栏' if compact else '折叠侧边栏'
+        handle.setToolTip(tr('拖动可调整侧边栏宽度') if handle.isEnabled() else '')
+        toggle_text = tr('展开侧边栏') if compact else tr('折叠侧边栏')
         self.sidebar_action.setText(toggle_text)
         self.sidebar_action.setToolTip(f'{toggle_text} (Ctrl+Shift+S)')
         self.sidebar_toggle.setAccessibleName(toggle_text)
@@ -736,6 +740,7 @@ class WorkbenchShell(QMainWindow):
         self.brand_layout.setAlignment(self.brand_mark, Qt.AlignmentFlag.AlignHCenter if compact else Qt.AlignmentFlag.AlignLeft)
         self.brand_layout.setContentsMargins(0 if compact else m.px(5), 0, 0, 0)
         for key, label, _ in NAVIGATION:
+            label = tr(label)
             button = self.nav_buttons[key]
             button.setText('' if compact else label)
             button.setProperty('compact', compact)

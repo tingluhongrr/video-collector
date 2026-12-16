@@ -1,0 +1,38 @@
+VideoCollector Noncommercial License
+LicenseRef-VideoCollector-NonCommercial-1.0
+
+Copyright (c) 2026 汀鹭鸿
+
+Important. The software under this license is for personal study, research and noncommercial exchange only. Commercial use is prohibited. Videos obtained through the software are for personal study and research only and may not be used commercially. Please read Sections 3 and 6 carefully.
+
+1. Scope and third-party rights
+This license covers only project code and documentation that the publisher owns or has authority to license and explicitly offers under these terms. Third-party code, dependencies and components retain their original licenses. These terms do not alter, withdraw or further restrict any rights granted by those licenses.
+The noncommercial condition does not mean that yt-dlp or other components prohibit commercial use. It does not imply any warranty or endorsement by those projects.
+
+2. Noncommercial permission
+Subject to this license and applicable law, individuals may use, inspect, copy, modify and distribute covered code and software free of charge for personal study, research and noncommercial exchange.
+Copies and distributions must retain the copyright notice, this license, the disclaimer and applicable third-party licenses. Clearly identify changes in modified versions. Do not represent them as the work of the original author or as official releases. This license grants no commercial rights in author names, trademarks or third-party content.
+
+3. Commercial use prohibited
+You may not use covered software for direct or indirect profit, commercial operations or enterprise production. Examples include
+1. Selling, reselling or bundling it for sale, or including it in a paid product.
+2. Offering paid downloads, collection on behalf of others, memberships, commercial APIs or other commercial services.
+3. Advertising, monetizing traffic, promoting online sales, business data collection or commercial content production.
+4. Using videos obtained through this software for sale, paid courses, advertising, commercial accounts or other commercial purposes.
+This section does not restrict independent use of third-party components under their own licenses or cancel any other rights lawfully obtained earlier.
+
+4. Rights in videos and other content
+Video, audio, artwork, subtitles and other content belong to their respective owners. This software and license confer no copyright, republication, distribution or other rights in that content.
+Access and save content only with the necessary permissions or where expressly permitted by applicable law. Personal study or research does not automatically authorize downloading, reposting or public distribution. Do not infringe copyright, privacy or other rights, or unlawfully circumvent access controls, payment requirements, encryption or account permissions.
+
+5. Security and responsibility
+Protect accounts, cookies, proxy settings and downloaded files. Follow applicable law and platform rules. You are responsible under applicable law for your use, modification and distribution of the software and your handling of the resulting content. Liability depends on law and the facts. No party is released in advance from duties imposed by law.
+
+6. Warranty and liability
+To the extent permitted by law, the software is provided as is. No warranty is made that it will be free of defects, continuously available or suitable for a particular purpose, or that every video can be identified, downloaded or saved in full.
+The publisher is not liable for losses caused by unlawful use or third parties to the extent that the publisher is not legally responsible for such losses. Liability imposed by law remains governed by applicable law.
+These terms do not exclude liability for personal injury, property damage due to intent or gross negligence, or any other liability that cannot lawfully be excluded. They do not limit statutory rights.
+
+7. Earlier licenses and validity
+This license does not revoke rights previously obtained under MIT or other licenses. Copies previously released under MIT remain subject to that license. See licenses/PROJECT-LEGACY-MIT.txt.
+Should any provision be invalid under applicable law, the remaining independent provisions continue to apply. Resolve disputes by consultation or through procedures with lawful jurisdiction under the applicable law.

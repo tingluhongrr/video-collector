@@ -7,14 +7,15 @@ import sys
 from pathlib import Path
 import uuid
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPropertyAnimation, Qt, QTimer
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QLocale, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
-    QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
+    QGridLayout, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
     QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from app_version import APP_VERSION
+from localization import activate, resolve_language, tr
 from collector import ROOT
 from cover_cache import CoverCache
 from dpi_awareness import prepare_windows_dpi
@@ -22,6 +23,7 @@ from log_ui import message_level
 from path_manager import PathLocator, PathManager
 from persistence import atomic_json
 from qt_collection import CollectionPage, button, card, label
+from qt_documents import DOCUMENTS, DocumentDialog, open_project
 from qt_clipboard import ClipboardOffer
 from qt_progress import ProgressStrip
 from qt_transfer import TransferPage
@@ -52,7 +54,7 @@ def create_application():
 
 
 class VideoWorkbench(WorkbenchShell):
-    def __init__(self, *, root_dir=None, config=None, cover_cache=None, locator=None):
+    def __init__(self, *, root_dir=None, config=None, cover_cache=None, locator=None, startup=False):
         self.root_dir = Path(root_dir) if root_dir is not None else ROOT
         self.locator = (locator or PathLocator()) if root_dir is None else None
         self.paths = self.locator.load() if self.locator else None
@@ -73,11 +75,13 @@ class VideoWorkbench(WorkbenchShell):
                 save_config(self.config_path, config)
         elif config is None:
             config = load_config(self.config_path)
+        if startup:
+            activate(resolve_language(config.get('ui_language'), self.root_dir, QLocale.system().name()))
         super().__init__(config, self._save)
         self.workflow = Workflow(config, cover_cache=cover_cache, paths=self.paths,
                                  queue_path=legacy.download_queue if self.root_dir != ROOT else None,
                                  directory_busy=lambda: getattr(getattr(self, 'settings_page', None),
-                                                                'migration_busy', False))
+                                                                'storage_busy', False))
         if not self.paths and self.root_dir != ROOT and not config.get('output_directory'):
             self.workflow.output = self.root_dir / 'downloads'
         self.workflow.directory_changed.connect(self._save)
@@ -90,8 +94,8 @@ class VideoWorkbench(WorkbenchShell):
         self.tray.messageClicked.connect(self.raise_window)
         self.tray.activated.connect(self.tray_activated)
         self.tray_menu = QMenu(self)
-        self.tray_menu.addAction('显示主窗口', self.raise_window)
-        self.tray_menu.addAction('退出 VideoCollector', self.quit_from_tray)
+        self.tray_menu.addAction(tr('显示主窗口'), self.raise_window)
+        self.tray_menu.addAction(tr('退出 VideoCollector'), self.quit_from_tray)
         self.tray.setContextMenu(self.tray_menu)
         self._in_tray = False
         self.tray_timer = QTimer(self, interval=30000, singleShot=True)
@@ -123,11 +127,11 @@ class VideoWorkbench(WorkbenchShell):
             self.history.hidden.update(_read_hidden(legacy.hidden))
         self.workflow.changed.connect(self.history.update_actions)
         self.workflow.changed.connect(self.settings_page.update_actions)
-        self.set_page('collect', '视频采集', '', self.collection)
-        self.set_page('queue', '下载队列', '可随时追加视频，调整等待顺序。未完成的任务会保留到下次启动。', self.transfer)
-        self.set_page('history', '下载历史', '查找下载记录与本地视频。', self.history)
-        self.set_page('settings', '设置', '管理外观、窗口、保存位置和站点连接。', self.settings_page)
-        self.set_page('about', '关于', '', self.make_about_page())
+        self.set_page('collect', tr('视频采集'), '', self.collection)
+        self.set_page('queue', tr('下载队列'), tr('可随时追加视频，调整等待顺序。未完成的任务会保留到下次启动。'), self.transfer)
+        self.set_page('history', tr('下载历史'), tr('查找下载记录与本地视频。'), self.history)
+        self.set_page('settings', tr('设置'), tr('管理外观、窗口、保存位置和站点连接。'), self.settings_page)
+        self.set_page('about', tr('关于'), '', self.make_about_page())
         self.set_navigation_action('logs', self.show_logs)
         self.page_changed.connect(self.page_selected)
         self.set_status(self.workflow.status)
@@ -144,12 +148,22 @@ class VideoWorkbench(WorkbenchShell):
         panel, body = card()
         root.addWidget(panel)
         root.addStretch(1)
-        self.about_version = label(f'视频采集器 v{APP_VERSION}', 'section')
+        self.about_version = label(tr('视频采集器 v{0}').format(APP_VERSION), 'section')
         self.component_version = label('yt-dlp ' + current_version())
-        info = label('作者 汀鹭鸿\n支持哔哩哔哩、YouTube 和抖音的视频采集和视频信息整理。\n许可为 LicenseRef-VideoCollector-NonCommercial-1.0。')
+        info = label(tr('作者 汀鹭鸿\n支持哔哩哔哩、YouTube 和抖音的视频采集和视频信息整理。'))
         for widget in (self.about_version, info, self.component_version):
             body.addWidget(widget)
-        body.addWidget(button('组件更新', lambda: self.show_settings_category('updates')), 0, Qt.AlignmentFlag.AlignLeft)
+        body.addWidget(label(tr('软件和下载所得视频仅限非商业用途。允许个人按许可条件非商业分发。'), 'body'))
+        body.addWidget(label('LicenseRef-VideoCollector-NonCommercial-1.0'))
+        self.reader = DocumentDialog(self, ROOT)
+        links = QGridLayout()
+        for i, (key, name) in enumerate(DOCUMENTS.items()):
+            links.addWidget(button(tr(name), lambda checked=False, k=key: self.reader.display(k)), i // 3, i % 3)
+        links.addWidget(button(tr('组件更新'), lambda: self.show_settings_category('updates')), 1, 2)
+        links.addWidget(button(tr('项目主页'), lambda: open_project(self)), 2, 0)
+        links.addWidget(button(tr('查看最新版本'), lambda: open_project(self, releases=True)), 2, 1)
+        body.addLayout(links)
+        body.addWidget(label(tr('文档可离线阅读。项目主页和最新版本将在浏览器中打开 GitHub。')))
 
         def arrange():
             px = self.metrics.px
@@ -166,7 +180,7 @@ class VideoWorkbench(WorkbenchShell):
         try:
             save_config(self.config_path, self.config)
         except OSError:
-            self.set_status('设置保存失败。请检查配置目录的写入权限。')
+            self.set_status(tr('设置保存失败。请检查配置目录的写入权限。'))
             return False
         if hasattr(self, 'download_strip'):
             self.download_strip.sync_notifications()
@@ -204,9 +218,9 @@ class VideoWorkbench(WorkbenchShell):
         try:
             proposed = self.locator.defaults if reset else PathManager.for_parent(parent)
             if proposed.storage_parent is None:
-                raise ValueError('默认位置的子目录指向其他位置。请选择一个保存文件夹。')
+                raise ValueError(tr('默认位置的子目录指向其他位置。请选择一个保存文件夹。'))
         except (OSError, RuntimeError, ValueError) as exc:
-            self.set_status(f'无法识别目录。{exc}')
+            self.set_status(tr('无法识别目录。{0}').format(exc))
             return False
         if proposed == current:
             return True
@@ -231,7 +245,7 @@ class VideoWorkbench(WorkbenchShell):
             if proposed.data_dir != current.data_dir:
                 self.locator.save(proposed)
         except (OSError, RuntimeError, ValueError) as exc:
-            self.set_status(f'目录设置未生效。{exc}')
+            self.set_status(tr('目录设置未生效。{0}').format(exc))
             return False
         self.config.clear()
         self.config.update(config)
@@ -245,7 +259,7 @@ class VideoWorkbench(WorkbenchShell):
         if self.active_page == 'history':
             self.history.refresh()
         self.set_status(self.workflow.status if self.workflow.restored_count or self.workflow.queue_warning
-                        else '目录设置已保存。')
+                        else tr('目录设置已保存。'))
         return True
 
     def migrate_directories(self, source):
@@ -270,11 +284,13 @@ class VideoWorkbench(WorkbenchShell):
 
     def history_busy_reason(self):
         if self._is_closing:
-            return '程序正在关闭。'
+            return tr('程序正在关闭。')
         if self.workflow.running or self.workflow.paused_jobs:
-            return '请等待当前任务完成，或继续已暂停的下载。'
-        if getattr(getattr(self, 'settings_page', None), 'migration_busy', False):
-            return '正在复制旧目录数据，请等待迁移完成。'
+            return tr('请等待当前任务完成，或继续已暂停的下载。')
+        if getattr(getattr(self, 'settings_page', None), 'storage_busy', False):
+            if self.settings_page.data_page.cleaning:
+                return tr('正在清理…')
+            return tr('正在复制旧目录数据，请等待迁移完成。')
         return ''
 
     def redownload_history(self, row):
@@ -308,12 +324,12 @@ class VideoWorkbench(WorkbenchShell):
                 self.paths.logs.mkdir(parents=True, exist_ok=True)
                 logfile = self.paths.logs / (datetime.now().strftime('%Y-%m-%d') + '.log')
                 if logfile.is_symlink():
-                    raise OSError('日志路径是链接')
+                    raise OSError(tr('日志路径是链接'))
                 with logfile.open('a', encoding='utf-8') as stream:
                     stream.write(f'{datetime.now(timezone.utc).isoformat()} {message}\n')
             except OSError:
                 self._log_write_failed = True
-                self.set_status('无法写入运行日志。请检查数据目录权限。')
+                self.set_status(tr('无法写入运行日志。请检查数据目录权限。'))
         if self._log_text is not None and self.log_matches(message):
             self._log_text.appendPlainText(message)
 
@@ -324,16 +340,17 @@ class VideoWorkbench(WorkbenchShell):
     def clear_logs(self):
         self.workflow.logs.clear()
         self.refresh_logs()
+        self.set_status(tr('已清空当前日志视图，磁盘上的日志文件仍保留。'))
 
     def export_logs(self):
-        path, _ = QFileDialog.getSaveFileName(self._logs_dialog, '导出任务日志', 'VideoCollector-log.txt',
-                                               '文本文件 (*.txt)')
+        path, _ = QFileDialog.getSaveFileName(self._logs_dialog, tr('导出任务日志'), 'VideoCollector-log.txt',
+                                               tr('文本文件 (*.txt)'))
         if path:
             try:
                 Path(path).write_text('\n'.join(self.workflow.logs), encoding='utf-8-sig')
-                self.set_status('日志已导出。')
+                self.set_status(tr('日志已导出。'))
             except OSError as exc:
-                QMessageBox.warning(self._logs_dialog, '无法导出日志', str(exc))
+                QMessageBox.warning(self._logs_dialog, tr('无法导出日志'), str(exc))
 
     def show_logs(self):
         if self._logs_dialog is not None:
@@ -341,13 +358,13 @@ class VideoWorkbench(WorkbenchShell):
             self._logs_dialog.activateWindow()
             return
         dialog = self._logs_dialog = QDialog(self)
-        dialog.setWindowTitle('任务日志')
+        dialog.setWindowTitle(tr('任务日志'))
         layout = QVBoxLayout(dialog)
         self._log_query = QLineEdit()
-        self._log_query.setPlaceholderText('搜索日志')
+        self._log_query.setPlaceholderText(tr('搜索日志'))
         self._log_query.setClearButtonEnabled(True)
         self._log_level = QComboBox()
-        for description, level in [('全部级别', None), ('错误', 'error'), ('警告', 'warning'), ('普通信息', 'info')]:
+        for description, level in [(tr('全部级别'), None), (tr('错误'), 'error'), (tr('警告'), 'warning'), (tr('普通信息'), 'info')]:
             self._log_level.addItem(description, level)
         filters = GlassSurface(self, 'toolbar')
         filter_controls = QHBoxLayout(filters)
@@ -361,9 +378,9 @@ class VideoWorkbench(WorkbenchShell):
         self._log_text.document().setMaximumBlockCount(2500)
         layout.addWidget(self._log_text)
         actions = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
-        actions.button(QDialogButtonBox.StandardButton.Close).setText('关闭')
-        actions.addButton(button('清空日志', self.clear_logs), QDialogButtonBox.ButtonRole.ActionRole)
-        actions.addButton(button('导出日志', self.export_logs), QDialogButtonBox.ButtonRole.ActionRole)
+        actions.button(QDialogButtonBox.StandardButton.Close).setText(tr('关闭'))
+        actions.addButton(button(tr('清空视图'), self.clear_logs), QDialogButtonBox.ButtonRole.ActionRole)
+        actions.addButton(button(tr('导出日志'), self.export_logs), QDialogButtonBox.ButtonRole.ActionRole)
         actions.rejected.connect(dialog.close)
         layout.addWidget(actions)
         visible = self.screen().availableGeometry()
@@ -430,7 +447,7 @@ class VideoWorkbench(WorkbenchShell):
                 or QApplication.activeModalWidget() is not None or self._logs_dialog is not None):
             return
         if not QSystemTrayIcon.isSystemTrayAvailable() or self.tray.icon().isNull():
-            self.set_status('系统托盘不可用，已保留主窗口。')
+            self.set_status(tr('系统托盘不可用，已保留主窗口。'))
             return
         self.tray_timer.stop()
         self.tray.show()
@@ -444,12 +461,12 @@ class VideoWorkbench(WorkbenchShell):
         if self._is_closing:
             return
         if batch.get('paused'):
-            self.set_status('任务已暂停，已下载的内容会保留。')
+            self.set_status(tr('任务已暂停，已下载的内容会保留。'))
             return
         paths = batch.get('outputs', ())
-        location = batch['output'] if len(paths) <= 1 else f'{len(paths)} 个目录，可在下载队列查看'
+        location = batch['output'] if len(paths) <= 1 else tr('{0} 个目录，可在下载队列查看').format(len(paths))
         if batch['counts'].get('quality_pending'):
-            self.set_status('有视频未达到最低画质，请在下载队列选择按可用画质下载或跳过。')
+            self.set_status(tr('有视频未达到最低画质，请在下载队列选择按可用画质下载或跳过。'))
             self.navigate('queue')
             self.transfer.state_filter.setCurrentIndex(0)
             self.transfer.refresh()
@@ -457,23 +474,23 @@ class VideoWorkbench(WorkbenchShell):
             if pending and pending[0] in self.transfer._rows:
                 self.transfer.table.selectRow(self.transfer._rows.index(pending[0]))
         elif batch['counts'].get('failed'):
-            self.set_status('可在下载队列查看错误原因并重试。' if batch.get('mode') == 'video'
-                            else '请在运行日志中查看信息保存失败的原因。')
+            self.set_status(tr('可在下载队列查看错误原因并重试。') if batch.get('mode') == 'video'
+                            else tr('请在运行日志中查看信息保存失败的原因。'))
         elif batch.get('stopped'):
-            self.set_status('任务已停止，未完成的文件已保留。')
+            self.set_status(tr('任务已停止，未完成的文件已保留。'))
         elif batch['counts'].get('missing_file'):
-            self.set_status('原文件未找到，可选择对应任务重新下载。')
+            self.set_status(tr('原文件未找到，可选择对应任务重新下载。'))
         elif batch['counts'].get('quality_skipped'):
-            self.set_status('有视频未达到最低画质，已跳过。详情可在下载队列查看。')
+            self.set_status(tr('有视频未达到最低画质，已跳过。详情可在下载队列查看。'))
         elif batch.get('mode') == 'video':
-            self.set_status('保存位置  ' + location)
+            self.set_status(tr('保存位置  ') + location)
         else:
-            self.set_status('已处理视频信息，可在数据目录查看任务报告。')
+            self.set_status(tr('已处理视频信息，可在数据目录查看任务报告。'))
         self.minimize_after_download(batch)
         if not self.config.get('completion_notifications', True):
             return
-        title = '任务已取消' if batch.get('stopped') else '视频采集任务结果'
-        message = self.workflow.status + '\n保存位置 ' + location
+        title = tr('任务已取消') if batch.get('stopped') else tr('视频采集任务结果')
+        message = self.workflow.status + tr('\n保存位置 ') + location
         if QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages():
             self.tray.show()
             self.tray.showMessage(title, message)
@@ -492,11 +509,11 @@ class VideoWorkbench(WorkbenchShell):
     def closeEvent(self, event):
         if not self._is_closing:
             if self.workflow.running and self.workflow.task_kind in ('download', 'metadata'):
-                message = ('退出会暂停下载并保留队列，下次启动可继续。' if self.workflow.task_kind == 'download'
-                           else '退出将停止本次信息保存，已保存的信息会保留。')
+                message = (tr('退出会暂停下载并保留队列，下次启动可继续。') if self.workflow.task_kind == 'download'
+                           else tr('退出将停止本次信息保存，已保存的信息会保留。'))
                 if self.workflow.queue_warning:
-                    message = self.workflow.queue_warning + ' 仍要退出吗？'
-                answer = QMessageBox.question(self, '退出 VideoCollector',
+                    message = self.workflow.queue_warning + tr(' 仍要退出吗？')
+                answer = QMessageBox.question(self, tr('退出 VideoCollector'),
                                               message,
                                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                               QMessageBox.StandardButton.No)
@@ -510,7 +527,7 @@ class VideoWorkbench(WorkbenchShell):
             self.history.cancel_refresh()
             self.workflow.close()
         if not self.workers_done():
-            self.set_status('正在关闭，等待后台任务结束。')
+            self.set_status(tr('正在关闭，等待后台任务结束。'))
             event.ignore()
             return
         self.poll_timer.stop()
@@ -522,9 +539,9 @@ class VideoWorkbench(WorkbenchShell):
 def main():
     app = create_application()
     try:
-        window = VideoWorkbench()
+        window = VideoWorkbench(startup=True)
     except (OSError, ValueError) as exc:
-        QMessageBox.critical(None, '无法打开 VideoCollector 数据目录', str(exc))
+        QMessageBox.critical(None, tr('无法打开 VideoCollector 数据目录'), str(exc))
         return 1
     window.show()
     return app.exec()

@@ -1,0 +1,26 @@
+VideoCollector terms of use and disclaimer
+
+For personal study and research only. No commercial use.
+Individuals may use the software for study, research and noncommercial exchange. Videos obtained through it are limited to personal study and research. Paid downloads, collection services for hire, commercial APIs, marketing and other commercial services are prohibited. Do not use these videos for sales, paid courses, commercial accounts, advertising or other commercial purposes.
+The accompanying VideoCollector Noncommercial License explains the scope of permission, third-party rights and earlier licenses.
+
+1. Personal study does not transfer copyright
+The respective owners retain all rights to video, audio, artwork, subtitles and other content. Make sure you have permission or a lawful basis to access, copy and save the content. Describing use as educational or noncommercial does not automatically grant permission to download, repost or distribute it publicly. Do not publish, resell, infringe privacy or bypass payment, account or content controls without lawful authority.
+
+2. Platforms and files
+Changes to platform services, authentication, access rules and networks may cause errors, interrupted downloads or incomplete files. Request frequency, account status and platform rules can affect account access. Check platform requirements and back up important files. Resuming depends on the platform, protocol and file state. Resuming at exactly the same position is not guaranteed.
+
+3. Accounts, cookies and network
+Use only accounts and cookies you are authorized to use. Keep personal settings, cookies and sensitive logs private. Retrieving metadata, media, artwork and component updates connects to the relevant services. Site requests may carry your login information if you enable cookies. A configured proxy may handle these requests. Secure your settings, credentials and download locations. Do not bundle personal configuration or cookies with copies of the software.
+
+4. Warranty and liability
+To the extent allowed by law, the software is provided as is without a guarantee of uninterrupted operation, accuracy or fitness for a particular purpose. You are responsible for your actions under applicable law. Facts and the law determine liability. Liability for personal injury, property damage caused by intent or gross negligence and other non-excludable duties remains subject to applicable law. Your statutory rights to complain and seek remedies remain intact.
+
+5. Third-party components
+yt-dlp and other components have their own licenses and disclaimers. The original yt-dlp Unlicense permits commercial and noncommercial use and includes warranty and liability limitations. The project's noncommercial restriction is not a term imposed by yt-dlp.
+See the original licenses included with this release in the licenses folder. Other components remain under their own terms. Use of these components does not create a warranty, endorsement or agency relationship with their authors.
+
+6. Language
+The original project license, notice and privacy statement are in Simplified Chinese. You can open the original during setup or under About. If a translation is ambiguous, the Simplified Chinese original guides interpretation to the extent allowed by applicable law. Your statutory rights remain intact. Each third-party license is governed by its own terms.
+
+Read this notice and the accompanying license before deciding whether to accept. If you disagree, cancel setup.

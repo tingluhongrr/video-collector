@@ -1,0 +1,23 @@
+VideoCollector v1.4.1 for Windows
+
+Use individual video links from Bilibili, YouTube and Douyin. Check that you have permission to access and save each video. Personal study and research only. No commercial use. See About for the license, privacy notice and third-party notices.
+
+Install and upgrade
+The installer suggests a language before the welcome page. It uses the chosen language for setup and the first app launch. Portable users should extract the entire ZIP and keep the _internal, documents and licenses folders beside the EXE. Portable mode follows the system language by default. An explicit selection in Settings → General takes priority and applies after restart.
+Pause or finish active tasks before upgrading, then exit the app. Under Settings → Download, select a parent folder for Videos and VideoCollector_Data. Your files, settings, history and queued tasks are stored separately from the application.
+
+Collect videos
+Paste one or more links or import a TXT list. Video details and artwork load in the background. Select the desired videos and quality, then choose Download selected or Download all. Metadata only requires saving metadata to be enabled. The optional clipboard prompt is off by default and waits for confirmation before fetching details.
+Choose a naming preset or custom template and a minimum quality under Settings. Size estimates exclude unknown, skipped and pending items. Merging and converting files can require extra space.
+
+Manage downloads
+During a download, add more links and choose Add to queue or Append all. Reorder waiting videos, move them to the front or remove them. The current video keeps downloading. One video runs at a time. Supported HTTP files can use parallel segments. Resuming depends on server support and matching files. Keep temporary .vc-range folders in cache/transfers until transfers end.
+The queue is stored in config/download-queue.sqlite3 in the data folder. Reopening restores submitted video tasks paused. Select Resume to continue. Pending quality decisions and failures are handled separately. Removing completed items leaves videos and history intact.
+The editing profile prefers H.264 and AAC. Converting can take time and change file size. The original profile prioritizes keeping the source encoding. The result is checked before being recorded as complete.
+
+Site settings
+Use only authorized accounts. Some sites require valid cookies. Import a cookies.txt file or choose a browser. Optional automatic refresh for YouTube can retry once when authentication is required. If the browser database is locked or encrypted, close the browser yourself or import a cookie file. Never send credentials or private logs to others.
+
+Storage and updates
+In Settings → Data, review cover cache, logs and folders. Cleanup excludes current-day logs, downloaded media, incomplete transfers, settings, cookies and queued tasks. Clearing history hides records. Clearing the log view does not delete disk logs. Data may remain after uninstall.
+Settings → Component updates checks yt-dlp components on demand. Restart the app to use updated components. For app releases, use the link under About.

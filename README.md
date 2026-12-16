@@ -1,6 +1,6 @@
 # 定向视频采集器
 
-指定哔哩哔哩、YouTube、抖音的**具体视频**，保存视频及其信息。提供中文桌面窗口和命令行，使用 Python + yt-dlp，不需要启动网页服务。
+指定哔哩哔哩、YouTube、抖音的**具体视频**，保存视频及其信息。提供三语桌面界面和命令行，使用 Python + yt-dlp，不需要启动网页服务。
 
 **本许可下的软件仅供个人学习、研究和非商业交流；通过软件获取的视频仅供个人学习、研究，禁止商用。** 不得用本软件提供收费下载、代采集、商业接口、广告营销或其他商业服务，也不得将获取的视频用于售卖、商业账号运营或其他商业用途。个人学习不当然取得视频版权，仍须确认相应访问和保存行为有授权或法律依据。
 
@@ -8,7 +8,15 @@
 
 ## Windows EXE 版
 
-当前版本为 **v1.4.0**，支持 Windows 10 1809 及以上版本和 Windows 11（x64）。
+当前版本为 **v1.4.1**，支持 Windows 10 1809 及以上版本和 Windows 11（x64）。
+
+### v1.4.1 安装语言与数据管理
+
+- 在欢迎页之前选择简体中文、繁體中文或 English。安装版默认沿用安装语言，便携版默认跟随系统。系统语言不属于中文时默认使用英语。可在“设置 → 常规 → 界面语言”改选语言，关闭并重新打开后生效。手动选择的界面语言优先于后续安装时的选择。
+- 在“关于”离线查看许可、免责声明、[隐私说明](installer/隐私说明.txt)、使用指南和第三方许可。简体中文是本项目条款的原文。可切换译文并随时返回原文，适用法律另有规定时从其规定。上游许可保留原文。
+- 个人可以按许可条件非商业分发，须保留许可、注明修改且不得冒充官方。尚未开通私密反馈渠道，请勿在公开讨论区发布登录凭据、私人链接或含个人信息的日志。
+- “设置 → 数据管理”显示封面、日志、临时下载、历史和 Cookie 的本地统计。确认后可分别删除受管理的封面缓存或早于当天的日志。下载分段、视频、队列和登录文件始终保留。历史页移除记录只隐藏该记录，清空日志视图保留磁盘文件。
+- “关于 → 查看最新版本”在浏览器中打开 GitHub 发布页，由用户决定是否下载。采集组件更新仍单独管理。站点内容、用户路径、底层错误与部分日志保留原始语言。
 
 ### v1.4.0 持久下载队列
 
@@ -132,17 +140,17 @@ v1.1.0 的历史 UI 验证记录见 [v1.1.0 交付记录](docs/v1.1.0-ui-deliver
 
 ### 运行与构建
 
-便携 ZIP `VideoCollector-v1.4.0-Portable.zip` 需完整解压，打开其中的 `VideoCollector-v1.4.0.exe`。程序依赖同目录的 `_internal`，移动时请保留完整目录。内置 Python、Qt、FFmpeg、Node.js 及采集依赖。使用 `build_exe.bat` 可构建 `dist/VideoCollector-v1.4.0`。
+便携 ZIP `VideoCollector-v1.4.1-Portable.zip` 需完整解压，打开其中的 `VideoCollector-v1.4.1.exe`。程序运行和文档阅读依赖同目录的 `_internal`、`documents` 与 `licenses`，移动时请保留完整目录。内置 Python、Qt、FFmpeg、Node.js 及采集依赖。使用 `build_exe.bat` 可构建 `dist/VideoCollector-v1.4.1`。
 
 ### Windows 安装程序
 
-当前版本安装包的构建目标为 **`dist\VideoCollector-Setup-v1.4.0.exe`**，提供中文安装向导、安装位置选择、开始菜单入口、可选桌面快捷方式和 Windows 卸载入口。默认仅为当前用户安装到 `%LOCALAPPDATA%\Programs\VideoCollector`，用户文件保存在独立的数据与视频目录。安装版和便携版使用同一套程序文件。
+当前版本安装包的构建目标为 **`dist\VideoCollector-Setup-v1.4.1.exe`**，提供三语安装向导、安装位置选择、开始菜单入口、可选桌面快捷方式和 Windows 卸载入口。默认仅为当前用户安装到 `%LOCALAPPDATA%\Programs\VideoCollector`，用户文件保存在独立的数据与视频目录。安装版和便携版使用同一套程序文件。
 
-首次制作需准备 [Inno Setup 7](https://jrsoftware.org/isdl.php) 编译器，之后双击 `build_installer.bat` 即可构建安装包。脚本会查找已安装的编译器，也支持项目 `.tools\InnoSetup7` 中的便携版；已有自带简体中文语言文件的 Inno Setup 6.5+ 编译器也可复用。默认先重新构建当前版本 EXE，再打包安装程序；若已有当前版本的 EXE，可运行 `build_installer.bat --skip-exe`。也可通过 `build_installer.py --iscc 完整路径` 指定编译器。
+首次制作需准备 [Inno Setup 7](https://jrsoftware.org/isdl.php) 编译器，之后双击 `build_installer.bat` 即可构建安装包。脚本会查找已安装的编译器，也支持项目 `.tools\InnoSetup7` 中的便携版，编译器需包含简繁中文语言文件。默认先重新构建当前版本 EXE，再打包安装程序；若已有当前版本的 EXE，可运行 `build_installer.bat --skip-exe`。也可通过 `build_installer.py --iscc 完整路径` 指定编译器。
 
 安装包只包含发行版程序、使用说明和许可证。升级沿用原安装位置，保留用户设置；卸载移除登记的程序文件和快捷方式，保留个人配置、Cookie、组件更新和下载内容。隔离升级和卸载的实际验证结果见本版发布报告。`build_installer.py --isolated-test --skip-exe` 仅用于独立安装标识验证，生成的 IsolatedTest 文件不作为正式发行包。
 
-安装向导提供“非商业使用许可与免责声明”页面，明确提示软件和获取的视频仅供个人学习、研究、禁止商用，需主动选择同意后继续。安装目录同时保留 `安装协议.txt`、`免责声明.txt`、`LICENSE.txt`、`第三方许可说明.txt` 及 `licenses` 下的上游原文，便于安装后查阅。
+安装向导提供许可、免责声明与隐私说明页面，明确提示软件和获取的视频仅供个人学习、研究、禁止商用，需主动选择同意后继续。安装目录同时保留 `安装协议.txt`、`隐私说明.txt`、`免责声明.txt`、`LICENSE.txt`、`第三方许可说明.txt` 及 `licenses` 下的上游原文，便于安装后查阅。
 
 打包脚本从实际待分发 EXE 中提取 yt-dlp 和 yt-dlp-ejs 的许可原文与版本，不使用本机后来更新的组件替代。yt-dlp 的 [原始 Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE) 自身允许商业或非商业使用，并包含“按现状提供、无担保及责任限制”；本项目新增的非商业约定不修改该上游许可。免责声明保留依法不能免除的责任，参考 [《民法典》第 496、497、506 条](https://www.court.gov.cn/zixun/xiangqing/233181.html)；内容使用仍须符合 [《著作权法》](https://www.ncac.gov.cn/xxfb/flfg/flfg_532/202103/t20210309_50530.html)。
 

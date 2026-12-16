@@ -7,6 +7,7 @@ from batch_workflow import STATUSES
 from collector import error_hint
 from queue_store import FINISHED, QUEUE_ERRORS, QueueStore
 from security_logging import redact_sensitive
+from localization import format_count, tr
 
 
 @dataclass
@@ -37,7 +38,7 @@ class LiveQueue:
             restored = self._store.load(self.settings())
         except QUEUE_ERRORS:
             self._store = None
-            self.queue_warning = '队列文件无法读取。已保留原文件，本次新任务仅在当前窗口有效。'
+            self.queue_warning = tr('队列文件无法读取。已保留原文件，本次新任务仅在当前窗口有效。')
             self.set_status(self.queue_warning)
             return
         for key, row, request in restored:
@@ -47,15 +48,15 @@ class LiveQueue:
         self.restored_count = len(restored)
         self._set_paused([k for k, row in self.downloads.items() if row['state'] == 'paused'])
         if self._store.invalid:
-            self.queue_warning = f'有 {self._store.invalid} 条队列记录无法识别，已保留，未执行。'
+            self.queue_warning = format_count('有 {0} 条队列记录无法识别，已保留，未执行。', self._store.invalid)
         if self.queue_warning:
             self.set_status(self.queue_warning)
         elif self.paused_jobs:
-            self.set_status(f'已恢复 {len(self.paused_jobs)} 项未完成任务，点击“继续下载”后按原顺序执行。')
+            self.set_status(format_count('已恢复 {0} 项未完成任务，点击“继续下载”后按原顺序执行。', len(self.paused_jobs)))
         elif self.pending_quality():
-            self.set_status(f'上次有 {len(self.pending_quality())} 项待确认画质，请在下载队列处理。')
+            self.set_status(format_count('上次有 {0} 项待确认画质，请在下载队列处理。', len(self.pending_quality())))
         elif self.restored_count:
-            self.set_status(f'已恢复 {self.restored_count} 条下载队列记录。')
+            self.set_status(format_count('已恢复 {0} 条下载队列记录。', self.restored_count))
 
     def _save_queue(self, *, changed=None):
         if self._store is None:
@@ -64,7 +65,7 @@ class LiveQueue:
             self._store.save(self.downloads, self._download_requests,
                              changed=None if self.queue_warning else changed)
         except (KeyError, AttributeError, *QUEUE_ERRORS):
-            self.queue_warning = '未能保存最新队列，请检查数据目录或其他已打开的窗口。原有记录未被覆盖。'
+            self.queue_warning = tr('未能保存最新队列，请检查数据目录或其他已打开的窗口。原有记录未被覆盖。')
             self.set_status(self.queue_warning)
             return
         if not self._store.invalid:
@@ -105,7 +106,7 @@ class LiveQueue:
                 self.pause.clear()
                 self.stop.clear()
                 self.progress = {}
-                self.set_status('已移除全部暂停任务。')
+                self.set_status(tr('已移除全部暂停任务。'))
         self._save_queue()
 
     def _reordered(self, keys, move):
@@ -154,7 +155,7 @@ class LiveQueue:
         if not appending:
             self.speed_samples.clear()
             self._speed_key = None
-            self._begin('download', f'已开始处理 {len(jobs)} 个视频')
+            self._begin('download', format_count('已开始处理 {0} 个视频', len(jobs)))
             self._batch_counter += 1
             self._batch = DownloadBatch(self._batch_counter, settings)
         for key, job in jobs:
@@ -176,8 +177,8 @@ class LiveQueue:
                 self._batch.append(key, request)
         self.remember_directory(settings.output, select=select_output)
         if appending:
-            suffix = '，点击“继续下载”后执行。' if paused else '，当前下载继续进行。'
-            self.set_status(f'已追加 {len(jobs)} 项到队尾' + suffix)
+            suffix = tr('，点击“继续下载”后执行。') if paused else tr('，当前下载继续进行。')
+            self.set_status(tr('已追加 {0} 项到队尾').format(len(jobs)) + suffix)
             self._update_batch_size()
         self._save_queue()
         if not paused:

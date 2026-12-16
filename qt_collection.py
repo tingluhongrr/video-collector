@@ -16,6 +16,7 @@ from download_history import available_files
 from download_plan import estimate, render_name, totals
 from qt_shell import GlassMenu, StatusLabel
 from site_config import DEFAULT_LAYOUT, directory_preference, download_file_preferences, layout_preferences
+from localization import format_count, tr
 
 PLATFORMS = {'youtube': 'YouTube', 'bilibili': '哔哩哔哩', 'douyin': '抖音'}
 KEY = Qt.ItemDataRole.UserRole
@@ -88,7 +89,7 @@ def open_path(shell, target):
     try:
         os.startfile(str(target))
     except (OSError, ValueError) as exc:
-        shell.set_status('无法打开该位置。' + str(exc))
+        shell.set_status(tr('无法打开该位置。') + str(exc))
 
 
 def status_tone(text):
@@ -135,7 +136,7 @@ class WorkbenchRowDelegate(QStyledItemDelegate):
         if rect.width() > 0 and title:
             self._paint_title(painter, item, rect, original_text, thumbnail)
         elif rect.width() > 0 and state:
-            self._paint_state(painter, item, rect, original_text)
+            self._paint_state(painter, item, rect, original_text, index.data(KEY + 1) or '')
         elif rect.width() > 0 and operation:
             self._paint_operation(painter, item, rect)
         painter.restore()
@@ -168,10 +169,9 @@ class WorkbenchRowDelegate(QStyledItemDelegate):
         text = painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, rect.width())
         painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 
-    def _paint_state(self, painter, item, rect, text):
+    def _paint_state(self, painter, item, rect, text, tone):
         m = self.page.shell.metrics
         c = m.colors
-        tone = status_tone(text)
         if tone:
             foreground = c.accent if tone == 'info' else getattr(c, tone)
             background = getattr(c, f'{tone}_tint')
@@ -234,14 +234,14 @@ class TasksPage(QWidget):
         self.table.setMinimumWidth(0)
         if not transfer:
             self.table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        headings = ('视频名称', '状态', '进度', '速度', '大小', '保存位置') if transfer else (
-            '视频标题', '作者', '时长', '任务状态', '操作')
+        headings = (tr('视频名称'), tr('状态'), tr('进度'), tr('速度'), tr('大小'), tr('保存位置')) if transfer else (
+            tr('视频标题'), tr('作者'), tr('时长'), tr('任务状态'), tr('操作'))
         self.table.setColumnCount(len(headings))
         self.table.setHorizontalHeaderLabels(headings)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.empty = label('下载队列为空。可以从视频采集页面开始。' if transfer else '添加视频链接后，解析结果会显示在这里。')
+        self.empty = label(tr('下载队列为空。可以从视频采集页面开始。') if transfer else tr('添加视频链接后，解析结果会显示在这里。'))
         shell.appearance_changed.connect(self.resize_controls)
         workflow.changed.connect(self.refresh)
 
@@ -270,8 +270,10 @@ class TasksPage(QWidget):
         self.table.setIconSize(QSize(px(56), px(32)))
         self.table.horizontalHeader().setMinimumSectionSize(px(40))
         self.table.verticalHeader().setDefaultSectionSize(px(43 if self.transfer else 47))
+        header = self.table.horizontalHeader()
         for index, width in enumerate((114, 72, 86, 82, 146) if self.transfer else (73, 49, 105, 42), 1):
-            self.table.setColumnWidth(index, px(width))
+            title = self.table.horizontalHeaderItem(index).text()
+            self.table.setColumnWidth(index, max(px(width), header.fontMetrics().horizontalAdvance(title) + px(18)))
         self._row_data.clear()
         self.refresh()
 
@@ -286,7 +288,7 @@ class TasksPage(QWidget):
             self.table.selectRow(0)
 
     def title_for(self, item):
-        return (item.get('preview') or {}).get('title') or item.get('url', '未命名视频')
+        return (item.get('preview') or {}).get('title') or item.get('url', tr('未命名视频'))
 
     @property
     def records(self):
@@ -301,7 +303,7 @@ class TasksPage(QWidget):
             query = self.search.text().strip().casefold()
             info = item.get('preview') or {}
             searchable = (self.title_for(item), item.get('url', ''), info.get('uploader') or '',
-                          PLATFORMS.get(info.get('platform'), ''), item.get('status', ''))
+                          tr(PLATFORMS.get(info.get('platform'), '')), tr(item.get('status', '')))
             if not query or all(word in ' '.join(searchable).casefold() for word in query.split()):
                 yield key
 
@@ -309,7 +311,7 @@ class TasksPage(QWidget):
         info = item.get('preview') or {}
         result = item.get('download_result') or {}
         progress = item.get('progress') or {}
-        state = item.get('status') or '等待解析'
+        state = item.get('status') or tr('等待解析')
         if item.get('state') in RUNNING_STATES:
             result = {}
         error = str(result.get('error') or item.get('error') or '')
@@ -334,12 +336,12 @@ class TasksPage(QWidget):
             total = size(total)
             directory = result.get('directory') or ''
             if not directory and item.get('state') in RUNNING_STATES and item.get('target_root'):
-                directory = '目标根目录 ' + item['target_root']
-            values = (self.title_for(item), state, percent, speed, total, str(directory) or '—')
+                directory = tr('目标根目录 ') + item['target_root']
+            values = (self.title_for(item), tr(state), percent, speed, total, str(directory) or '—')
             cover = None
         else:
             values = (self.title_for(item), info.get('uploader') or '—',
-                      duration(info.get('duration')), state, '⋯')
+                      duration(info.get('duration')), tr(state), '⋯')
             cover = item.get('cover')
         data = values, error, hint, id(cover)
         if self._row_data.get(key) == data:
@@ -355,16 +357,17 @@ class TasksPage(QWidget):
             if not self.transfer and index in (2, 4):
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if index == (1 if self.transfer else 3):
-                cell.setData(Qt.ItemDataRole.AccessibleTextRole, state)
+                cell.setData(KEY + 1, status_tone(state))
+                cell.setData(Qt.ItemDataRole.AccessibleTextRole, tr(state))
             elif not self.transfer and index == 1:
                 cell.setForeground(QColor(self.shell.metrics.colors.muted))
             details = (value, error, hint)
             if not self.transfer and index == 0:
-                details += (PLATFORMS.get(info.get('platform'), ''),)
-            cell.setToolTip('任务操作' if not self.transfer and index == 4 else
+                details += (tr(PLATFORMS.get(info.get('platform'), '')),)
+            cell.setToolTip(tr('任务操作') if not self.transfer and index == 4 else
                             '\n'.join(dict.fromkeys(part for part in details if part)))
             if not self.transfer and index == 4:
-                cell.setData(Qt.ItemDataRole.AccessibleTextRole, '任务操作')
+                cell.setData(Qt.ItemDataRole.AccessibleTextRole, tr('任务操作'))
             if index == 0:
                 if cover:
                     current = self._icons.get(key)
@@ -523,7 +526,7 @@ class PreviewCover(QLabel):
     def render(self):
         image = getattr(self, '_source', None)
         if image is None or image.isNull():
-            placeholder = getattr(self, '_placeholder', '暂无封面')
+            placeholder = getattr(self, '_placeholder', tr('暂无封面'))
             if self.text() != placeholder:
                 self.setText(placeholder)
         else:
@@ -623,13 +626,13 @@ class CollectionPage(TasksPage):
         self._cards.append(input_box)
         root.addWidget(input_frame)
         heading = QHBoxLayout()
-        heading.addWidget(label('添加视频链接', 'section'), 1)
-        self.clear_button = button('清空', self.clear_links, 'subtle')
+        heading.addWidget(label(tr('添加视频链接'), 'section'), 1)
+        self.clear_button = button(tr('清空'), self.clear_links, 'subtle')
         heading.addWidget(self.clear_button)
         input_box.addLayout(heading)
         self.links = QPlainTextEdit()
         self.links.setObjectName('videoLinks')
-        self.links.setPlaceholderText('粘贴视频链接或分享文本，每行可添加一个视频')
+        self.links.setPlaceholderText(tr('粘贴视频链接或分享文本，每行可添加一个视频'))
         self.links.setTabChangesFocus(True)
         self.timer = QTimer(self, interval=650, singleShot=True)
         self.timer.timeout.connect(self.auto_parse)
@@ -639,10 +642,10 @@ class CollectionPage(TasksPage):
         self.workflow.preview_added.connect(self.select_added)
         self.pending = False
         input_box.addWidget(self.links, 1)
-        self.parse = button('添加并解析', self.parse_links, 'primary')
-        self.import_text = button('导入 TXT', self.import_links)
-        self._actions(input_box, self.parse, self.import_text, button('粘贴', self.paste, 'subtle'))
-        self.parse_status = label('等待添加链接')
+        self.parse = button(tr('添加并解析'), self.parse_links, 'primary')
+        self.import_text = button(tr('导入 TXT'), self.import_links)
+        self._actions(input_box, self.parse, self.import_text, button(tr('粘贴'), self.paste, 'subtle'))
+        self.parse_status = label(tr('等待添加链接'))
         self.parse_status.setWordWrap(False)
         input_box.addWidget(self.parse_status)
 
@@ -650,18 +653,18 @@ class CollectionPage(TasksPage):
         self._cards.append(listing)
         root.addWidget(listing_frame, 1)
         table_heading = QHBoxLayout()
-        table_title = label('视频列表', 'section')
+        table_title = label(tr('视频列表'), 'section')
         table_title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         table_heading.addWidget(table_title)
-        self.queue_count = label('0 项')
+        self.queue_count = label(tr('0 项'))
         table_heading.addWidget(self.queue_count, 1)
-        self.select_button = button('全选', self.table.selectAll, 'subtle')
-        self.remove_button = button('移除', lambda: self.workflow.remove(self.keys()), 'subtle')
+        self.select_button = button(tr('全选'), self.table.selectAll, 'subtle')
+        self.remove_button = button(tr('移除'), lambda: self.workflow.remove(self.keys()), 'subtle')
         table_heading.addWidget(self.select_button)
         table_heading.addWidget(self.remove_button)
         listing.addLayout(table_heading)
         self.search = QLineEdit()
-        self.search.setPlaceholderText('筛选标题、作者、来源或状态')
+        self.search.setPlaceholderText(tr('筛选标题、作者、来源或状态'))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.refresh)
         listing.addWidget(self.search)
@@ -676,8 +679,8 @@ class CollectionPage(TasksPage):
         self.empty.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         listing.addWidget(table_container, 1)
         self.table.cellClicked.connect(self._operation_clicked)
-        self.dedupe_button = button('移除重复项', self.deduplicate, 'subtle')
-        self.dedupe_button.setToolTip('移除筛选结果中的重复视频')
+        self.dedupe_button = button(tr('移除重复项'), self.deduplicate, 'subtle')
+        self.dedupe_button.setToolTip(tr('移除筛选结果中的重复视频'))
         listing.addWidget(self.dedupe_button, 0, Qt.AlignmentFlag.AlignLeft)
         return self._scroll(body, 'collectionLeftPane')
 
@@ -687,7 +690,7 @@ class CollectionPage(TasksPage):
         preview, preview_body = self.workspace_panel()
         self._cards.append(preview_body)
         heading = QHBoxLayout()
-        preview_title = label('视频预览', 'section')
+        preview_title = label(tr('视频预览'), 'section')
         preview_title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         heading.addWidget(preview_title)
         heading.addStretch(1)
@@ -697,15 +700,15 @@ class CollectionPage(TasksPage):
         self.preview_state.hide()
         heading.addWidget(self.preview_state)
         preview_body.addLayout(heading)
-        self.cover = PreviewCover('暂无封面')
+        self.cover = PreviewCover(tr('暂无封面'))
         self.cover.setObjectName('videoCover')
         self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover.setAccessibleName('视频封面')
+        self.cover.setAccessibleName(tr('视频封面'))
         self.cover.setWordWrap(True)
         self.cover.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         preview_body.addWidget(self.cover, 1)
-        self.open_source = button('打开原视频', self.open_original, 'subtle')
-        self.play_file = button('播放已下载文件', self.open_selected_file, 'subtle')
+        self.open_source = button(tr('打开原视频'), self.open_original, 'subtle')
+        self.play_file = button(tr('播放已下载文件'), self.open_selected_file, 'subtle')
         self._actions(preview_body, self.open_source, self.play_file)
 
         details, body = self.workspace_panel()
@@ -735,8 +738,8 @@ class CollectionPage(TasksPage):
         right_layout.setContentsMargins(0, 0, 0, 0)
         self._spacing.append(right_layout)
         self.compact_tabs = QTabBar()
-        self.compact_tabs.setAccessibleName('小窗口下载面板')
-        for text in ('下载', '预览', '详情'):
+        self.compact_tabs.setAccessibleName(tr('小窗口下载面板'))
+        for text in (tr('下载'), tr('预览'), tr('详情')):
             self.compact_tabs.addTab(text)
         self.compact_tabs.currentChanged.connect(lambda: self._restore_timer.start())
         self.compact_tabs.hide()
@@ -748,12 +751,12 @@ class CollectionPage(TasksPage):
     def _build_download_settings(self, right_layout):
         settings, body = self.workspace_panel()
         self._cards.append(body)
-        download_heading = QHBoxLayout()
-        self.settings_heading = label('下载设置', 'section')
+        download_heading = self.download_heading = QHBoxLayout()
+        self.settings_heading = label(tr('下载设置'), 'section')
         self.settings_heading.setWordWrap(False)
         download_heading.addWidget(self.settings_heading, 1)
-        download_heading.addWidget(button('命名与画质', lambda: self.shell.show_settings_category('plan'), 'subtle'))
-        download_heading.addWidget(button('更多设置', self.show_download_settings, 'subtle'))
+        download_heading.addWidget(button(tr('命名与画质'), lambda: self.shell.show_settings_category('plan'), 'subtle'))
+        download_heading.addWidget(button(tr('更多设置'), self.show_download_settings, 'subtle'))
         body.addLayout(download_heading)
         self.settings_grid = QGridLayout()
         self.settings_grid.setColumnStretch(1, 1)
@@ -764,30 +767,30 @@ class CollectionPage(TasksPage):
         self.quality.currentIndexChanged.connect(self.set_quality)
         self.mode = QComboBox()
         self.mode.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.mode.addItem('视频 + 信息', True)
-        self.mode.addItem('仅保存信息', False)
+        self.mode.addItem(tr('视频 + 信息'), True)
+        self.mode.addItem(tr('仅保存信息'), False)
         self.mode.currentIndexChanged.connect(self.set_mode)
         self.output = QLineEdit()
         self.output.setObjectName('collectionOutput')
-        self.output.setPlaceholderText('选择下载保存位置')
+        self.output.setPlaceholderText(tr('选择下载保存位置'))
         self.output.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.output.editingFinished.connect(self.remember_output)
-        for row, (text, widget) in enumerate((('下载画质', self.quality), ('下载模式', self.mode))):
+        for row, (text, widget) in enumerate(((tr('下载画质'), self.quality), (tr('下载模式'), self.mode))):
             prompt = QLabel(text)
             prompt.setBuddy(widget)
             self.settings_grid.addWidget(prompt, row, 0)
             self.settings_grid.addWidget(widget, row, 1, 1, 2)
-        path_label = QLabel('保存位置')
+        path_label = QLabel(tr('保存位置'))
         path_label.setBuddy(self.output)
         self.settings_grid.addWidget(path_label, 2, 0)
-        self.browse_output = button('浏览…', self.choose_output)
+        self.browse_output = button(tr('浏览…'), self.choose_output)
         self.settings_grid.addWidget(self.output, 2, 1)
         self.settings_grid.addWidget(self.browse_output, 2, 2)
-        self.download = button('下载所选', self.start_selected, 'primary')
-        self.all_button = button('下载全部', self.start_all)
-        self.open_output_button = button('打开目录', self.open_output, 'subtle')
-        self.open_output_button.setAccessibleName('打开目录')
-        self.open_output_button.setToolTip('打开目录')
+        self.download = button(tr('下载所选'), self.start_selected, 'primary')
+        self.all_button = button(tr('下载全部'), self.start_all)
+        self.open_output_button = button(tr('打开目录'), self.open_output, 'subtle')
+        self.open_output_button.setAccessibleName(tr('打开目录'))
+        self.open_output_button.setToolTip(tr('打开目录'))
         self.settings_view = self._scroll(settings, 'collectionDownloadSettings')
         right_layout.addWidget(self.settings_view)
         footer, actions = self.workspace_panel()
@@ -889,8 +892,9 @@ class CollectionPage(TasksPage):
         self._set_split(self.columns, left, available - left)
         narrow = self.right_pane.width() < px(315)
         short = self.right_pane.height() < px(360)
-        self.settings_heading.setVisible(not narrow and not short)
-        folder_text = '' if narrow else '打开目录'
+        required = sum(self.download_heading.itemAt(i).widget().sizeHint().width() for i in range(3))
+        self.settings_heading.setVisible(not narrow and not short and self.right_pane.width() >= required + px(44))
+        folder_text = '' if narrow else tr('打开目录')
         self.open_output_button.setMaximumWidth(px(32) if narrow else 16777215)
         if folder_text != self.open_output_button.text():
             self.open_output_button.setText(folder_text)
@@ -1010,7 +1014,7 @@ class CollectionPage(TasksPage):
         self.update_selection()
 
     def import_links(self):
-        path, _ = QFileDialog.getOpenFileName(self, '导入链接', '', '文本文件 (*.txt);;所有文件 (*)')
+        path, _ = QFileDialog.getOpenFileName(self, tr('导入链接'), '', tr('文本文件 (*.txt);;所有文件 (*)'))
         if path:
             try:
                 self.links.setPlainText(Path(path).read_text(encoding='utf-8-sig'))
@@ -1018,10 +1022,10 @@ class CollectionPage(TasksPage):
                 try:
                     self.links.setPlainText(Path(path).read_text(encoding='gb18030'))
                 except (OSError, UnicodeError) as exc:
-                    self.shell.set_status('读取失败。' + str(exc))
+                    self.shell.set_status(tr('读取失败。') + str(exc))
                     return
             except OSError as exc:
-                self.shell.set_status('读取失败。' + str(exc))
+                self.shell.set_status(tr('读取失败。') + str(exc))
                 return
             self.parse_links()
 
@@ -1044,11 +1048,11 @@ class CollectionPage(TasksPage):
         if not self.output.isModified():
             displayed = str(paths.storage_parent or '') if paths else str(self.workflow.output)
             self.output.setText(displayed)
-            self.output.setPlaceholderText('沿用旧版保存位置' if paths and not displayed else '选择下载保存位置')
+            self.output.setPlaceholderText(tr('沿用旧版保存位置') if paths and not displayed else tr('选择下载保存位置'))
             self.output.setCursorPosition(0)
-        hint = f'视频：{paths.video_dir}\n程序数据：{paths.data_dir}' if paths else str(self.workflow.output)
+        hint = tr('视频：{0}\n程序数据：{1}').format(paths.video_dir, paths.data_dir) if paths else str(self.workflow.output)
         self.output.setToolTip(hint)
-        self.enable(self.open_output_button, '' if self.workflow.output else '请先选择保存目录。',
+        self.enable(self.open_output_button, '' if self.workflow.output else tr('请先选择保存目录。'),
                     str(self.workflow.output))
 
     def remember_output(self):
@@ -1056,12 +1060,12 @@ class CollectionPage(TasksPage):
             return True
         proposed = directory_preference(self.output.text())
         if not proposed:
-            self.shell.set_status('请输入有效的保存位置。')
+            self.shell.set_status(tr('请输入有效的保存位置。'))
             return False
         try:
             path = Path(proposed).expanduser().resolve()
         except (OSError, RuntimeError, ValueError):
-            self.shell.set_status('无法识别保存位置。请重新选择目录。')
+            self.shell.set_status(tr('无法识别保存位置。请重新选择目录。'))
             return False
         if getattr(self.shell, 'paths', None) is not None:
             if not self.shell.change_output(path):
@@ -1078,7 +1082,7 @@ class CollectionPage(TasksPage):
     def choose_output(self):
         paths = getattr(self.shell, 'paths', None)
         current = (paths.storage_parent or paths.video_dir) if paths else self.workflow.output
-        selected = QFileDialog.getExistingDirectory(self, '选择保存位置', str(current))
+        selected = QFileDialog.getExistingDirectory(self, tr('选择保存位置'), str(current))
         if not selected:
             return
         if paths is not None:
@@ -1095,7 +1099,7 @@ class CollectionPage(TasksPage):
             path = Path(self.workflow.output)
             path.mkdir(parents=True, exist_ok=True)
         except (OSError, ValueError):
-            self.shell.set_status('无法打开保存位置。请检查目录及写入权限。')
+            self.shell.set_status(tr('无法打开保存位置。请检查目录及写入权限。'))
             return
         open_path(self.shell, path)
 
@@ -1108,7 +1112,7 @@ class CollectionPage(TasksPage):
         url = QUrl(info.get('url', ''))
         if url.isValid() and url.host() and url.scheme() in ('http', 'https'):
             if not QDesktopServices.openUrl(url):
-                self.shell.set_status('无法打开原视频。请检查默认浏览器设置。')
+                self.shell.set_status(tr('无法打开原视频。请检查默认浏览器设置。'))
 
     def open_selected_file(self):
         item = self.selected_item()
@@ -1118,7 +1122,7 @@ class CollectionPage(TasksPage):
         if files:
             open_path(self.shell, files[0])
         else:
-            self.shell.set_status('原位置没有可播放的已下载视频。')
+            self.shell.set_status(tr('原位置没有可播放的已下载视频。'))
 
     def start_selected(self):
         if self.remember_output():
@@ -1129,14 +1133,14 @@ class CollectionPage(TasksPage):
             self.workflow.start_download(self.workflow.bulk_candidates())
 
     def _show_preview(self, item):
-        cover_state = str(item.get('cover_state') or '暂无封面')
+        cover_state = str(item.get('cover_state') or tr('暂无封面'))
         message = ('正在解析视频' if item.get('info_pending') else
                    '正在加载封面' if item.get('cover_pending') else
                    '封面获取失败' if item.get('cover_error') else
                    '解析失败' if item.get('error') else '')
-        self.cover.set_source(item.get('cover'), message or cover_state)
-        self.cover.setToolTip(str(item.get('cover_error') or item.get('error') or cover_state))
-        self.preview_state.setText(message)
+        self.cover.set_source(item.get('cover'), tr(message or cover_state))
+        self.cover.setToolTip(str(item.get('cover_error') or item.get('error') or tr(cover_state)))
+        self.preview_state.setText(tr(message))
         self.preview_state.setVisible(bool(message))
         tone = status_tone(message)
         if self.preview_state.property('tone') != tone:
@@ -1155,11 +1159,11 @@ class CollectionPage(TasksPage):
                 self._quality_choices = signature
                 self.quality.clear()
                 if info:
-                    self.quality.addItem('最高可用画质', 'best')
+                    self.quality.addItem(tr('最高可用画质'), 'best')
                     for text, height in choices:
                         self.quality.addItem(text, height)
                 else:
-                    self.quality.addItem('解析后选择画质')
+                    self.quality.addItem(tr('解析后选择画质'))
             current = max(0, self.quality.findData(quality))
             if self.quality.currentIndex() != current:
                 self.quality.setCurrentIndex(current)
@@ -1174,12 +1178,12 @@ class CollectionPage(TasksPage):
         if info and workflow.download_mode:
             result = item.get('download_result') or {}
             if result.get('confirmed_files') and result.get('status') in ('downloaded', 'skipped_archive'):
-                self.filename_preview.setText('已保存  ' + Path(result['confirmed_files'][0]).name)
+                self.filename_preview.setText(tr('已保存  ') + Path(result['confirmed_files'][0]).name)
             else:
                 fmt = estimate(info, item.get('quality', 'best'), config.get('output_profile', 'editing'))
                 name = render_name(config.get('filename_template', '{title}'), info, info.get('platform'),
                                    local_download_date(), fmt)
-                self.filename_preview.setText(f'预计文件名  {name}.mp4')
+                self.filename_preview.setText(tr('预计文件名  {0}.mp4').format(name))
         if not (workflow.download_mode or workflow.queue_open) or not workflow.can_submit:
             if not self.plan_summary.isHidden():
                 self.plan_summary.hide()
@@ -1191,31 +1195,30 @@ class CollectionPage(TasksPage):
         def describe(scope, values):
             if not values['count']:
                 return ''
-            parts = [f"{scope} {values['count']} 项"]
+            parts = [format_count('{0} {1} 项', scope, values['count'])]
             if values['size']:
-                parts.append('约 ' + size(values['size']))
+                parts.append(tr('约 ') + size(values['size']))
             if values['unknown']:
-                parts.append(f"{values['unknown']} 项大小未知")
+                parts.append(tr('{0} 项大小未知').format(values['unknown']))
             if values['held']:
-                action = '待确认' if config.get('quality_policy') == 'ask' else '将跳过'
-                parts.append(f"{values['held']} 项{action}")
+                action = tr('待确认') if config.get('quality_policy') == 'ask' else tr('将跳过')
+                parts.append(tr('{0} 项{1}').format(values['held'], action))
             if values['count'] > values['held'] and config.get('output_profile') != 'original':
                 if values['convert'] or not values['uncertain']:
-                    parts.append(f"预计转码 {values['convert']} 项")
+                    parts.append(tr('预计转码 {0} 项').format(values['convert']))
                 if values['uncertain']:
-                    parts.append(f"{values['uncertain']} 项转码待定")
+                    parts.append(tr('{0} 项转码待定').format(values['uncertain']))
             if free is not None and values['size'] > free:
-                parts.insert(0, '空间可能不足')
+                parts.insert(0, tr('空间可能不足'))
             return ' · '.join(parts)
 
         ready = {key: item for key, item in workflow.items.items() if workflow._downloadable(key)}
         chosen = totals((ready[key] for key in self.keys() if key in ready), config)
         all_items = totals((ready[key] for key in workflow.bulk_candidates() if key in ready), config)
-        selected = describe('所选', chosen)
-        full = describe('全部', all_items)
-        note = ('\n视频目录可用 ' + size(free) if free is not None else '') + (
-            '\n按当前解析结果预估传输量，未计入已完成、未知大小、待确认或跳过项。'
-            '\n合并和转码需要额外空间，成品大小以实际文件为准。')
+        selected = describe(tr('所选'), chosen)
+        full = describe(tr('全部'), all_items)
+        note = (tr('\n视频目录可用 ') + size(free) if free is not None else '') + (
+            tr('\n按当前解析结果预估传输量，未计入已完成、未知大小、待确认或跳过项。\n合并和转码需要额外空间，成品大小以实际文件为准。'))
         for control, summary in ((self.download, selected), (self.all_button, full)):
             if control.isEnabled() and summary:
                 control.setToolTip(summary + note)
@@ -1240,78 +1243,79 @@ class CollectionPage(TasksPage):
         info = item.get('preview') or {}
         idle = self.workflow.can_preview
         appending = self.workflow.queue_open
-        self.title.setText(str(info.get('title') or ('解析失败' if item.get('error') else '选择视频以查看详情')))
+        self.title.setText(str(info.get('title') or (tr('解析失败') if item.get('error') else tr('选择视频以查看详情'))))
         self.title.setToolTip(self.title.text())
-        self.metadata.setText(' · '.join((PLATFORMS.get(info.get('platform'), '—'),
+        self.metadata.setText(' · '.join((tr(PLATFORMS.get(info.get('platform'), '—')),
                                          str(info.get('uploader') or '—'), duration(info.get('duration')))))
         state = item.get('parse_state') or item.get('status') or ''
-        self.detail_state.setText(state)
+        self.detail_state.setText(tr(state))
         self.detail_state.setVisible(bool(state))
         qualities = ' / '.join(self._quality_name(entry) for entry in info.get('qualities', []))
-        self.available_quality.setText('可用画质 ' + qualities)
+        self.available_quality.setText(tr('可用画质 ') + qualities)
         self.available_quality.setVisible(bool(qualities))
         detail = str(item.get('error') or info.get('description') or '')
         self.description.setText(detail if len(detail) <= 180 else detail[:179] + '…')
         self.description.setToolTip(detail)
         self.description.setVisible(bool(detail))
         self._show_preview(item)
-        self.enable(self.open_source, '' if info.get('url') else '解析成功后可在浏览器打开原视频。')
+        self.enable(self.open_source, '' if info.get('url') else tr('解析成功后可在浏览器打开原视频。'))
         projected = self.workflow.downloads.get(selected[0], item) if selected else item
         result = projected.get('download_result')
         if self._playing_result is not result:
             self._playing_result = result
             self._playing_files = available_files(result) if result else []
-        self.enable(self.play_file, '' if self._playing_files else '下载完成后可用系统播放器播放。')
-        self.queue_count.setText(f'{len(self._rows)} 项')
+        self.enable(self.play_file, '' if self._playing_files else tr('下载完成后可用系统播放器播放。'))
+        self.queue_count.setText(format_count('{0} 项', len(self._rows)))
         pending = sum(bool(row.get('info_pending')) for row in self.workflow.items.values())
         active_covers = sum(bool(row.get('cover_pending')) for row in self.workflow.items.values())
         failures = sum(row.get('parse_state') == '解析失败' for row in self.workflow.items.values())
-        counts = ' · '.join(f'{title} {count} 项' for title, count in (
-            ('解析中', pending), ('加载封面', active_covers), ('解析失败', failures)) if count)
+        counts = ' · '.join(format_count('{0} {1} 项', title, count) for title, count in (
+            (tr('解析中'), pending), (tr('加载封面'), active_covers), (tr('解析失败'), failures)) if count)
         ready = sum(self.workflow._downloadable(key) for key in self.workflow.items) if appending else 0
-        status = counts or (f'{ready} 项可追加到下载队列' if ready else
-                            '可继续粘贴链接或导入 TXT' if appending else
-                            '视频信息已更新' if self.workflow.items else '等待添加链接')
+        status = counts or (tr('{0} 项可追加到下载队列').format(ready) if ready else
+                            tr('可继续粘贴链接或导入 TXT') if appending else
+                            tr('视频信息已更新') if self.workflow.items else tr('等待添加链接'))
         self.parse_status.setText(status)
         self.parse_status.setToolTip(status)
-        self.enable(self.select_button, '' if self._rows else '视频列表为空。')
+        self.enable(self.select_button, '' if self._rows else tr('视频列表为空。'))
         self._show_quality_choices(info, item.get('quality', 'best'))
         editable = info and idle and (not appending or any(self.workflow._downloadable(k) for k in selected))
-        self.enable(self.quality, '' if editable else '已入队任务保留提交时的画质。请选择新解析的视频。')
+        self.enable(self.quality, '' if editable else tr('已入队任务保留提交时的画质。请选择新解析的视频。'))
         self.mode.setEnabled(not appending)
         self.output.setReadOnly(appending)
         self.browse_output.setEnabled(not appending)
-        video_label = '视频 + 信息' if download_file_preferences(self.workflow.config)['save_metadata'] else '仅视频'
+        video_label = tr('视频 + 信息') if download_file_preferences(self.workflow.config)['save_metadata'] else tr('仅视频')
         if self.mode.itemText(0) != video_label:
             self.mode.setItemText(0, video_label)
-        self.mode.setToolTip('当前仅可追加视频下载。' if appending else self.workflow.metadata_disabled_reason())
-        verb = '下载' if self.workflow.download_mode else '保存'
-        self.download.setText('加入队列' if appending else verb + '所选')
-        self.all_button.setText('全部追加' if appending else verb + '全部')
+        self.mode.setToolTip(tr('当前仅可追加视频下载。') if appending else self.workflow.metadata_disabled_reason())
+        selected_label = tr('下载所选') if self.workflow.download_mode else tr('保存所选')
+        all_label = tr('下载全部') if self.workflow.download_mode else tr('保存全部')
+        self.download.setText(tr('加入队列') if appending else selected_label)
+        self.all_button.setText(tr('全部追加') if appending else all_label)
         self.enable(self.download, self.workflow.download_disabled_reason(selected, selection=True))
         candidates = self.workflow.bulk_candidates()
-        self.enable(self.all_button, '所有视频均已加入过队列，可在下载队列中重试。'
+        self.enable(self.all_button, tr('所有视频均已加入过队列，可在下载队列中重试。')
                     if not candidates and self.workflow.downloads else self.workflow.download_disabled_reason(candidates))
         self.update_plan()
-        self.enable(self.parse, '' if idle else '请先完成或取消当前任务。')
+        self.enable(self.parse, '' if idle else tr('请先完成或取消当前任务。'))
         self.enable(self.import_text, self.parse.toolTip())
         self.enable(self.remove_button, self.removable(selected))
         self.enable(self.dedupe_button, '' if idle and any(self.workflow.items[key].get('duplicate_of') for key in self._rows)
-                    else '当前筛选结果没有可移除的重复项。')
+                    else tr('当前筛选结果没有可移除的重复项。'))
 
     def menu_commands(self):
         keys = self.keys()
         records = [self.workflow.items[key] for key in keys]
-        info_reason = '' if self.workflow.can_retry_preview(keys, refresh=True) else '请选择已解析项目，或等待当前任务结束。'
-        retry_reason = '' if self.workflow.can_retry_preview(keys) else '请选择解析失败或未完成的项目。'
-        cover_reason = '' if self.workflow.can_retry_cover(keys) else '请选择可重新获取封面的项目。'
-        pending = '' if any(row.get('info_pending') or row.get('cover_pending') for row in records) else '没有正在解析的项目。'
+        info_reason = '' if self.workflow.can_retry_preview(keys, refresh=True) else tr('请选择已解析项目，或等待当前任务结束。')
+        retry_reason = '' if self.workflow.can_retry_preview(keys) else tr('请选择解析失败或未完成的项目。')
+        cover_reason = '' if self.workflow.can_retry_cover(keys) else tr('请选择可重新获取封面的项目。')
+        pending = '' if any(row.get('info_pending') or row.get('cover_pending') for row in records) else tr('没有正在解析的项目。')
         return [
             (self.download.text(), self.start_selected, self.workflow.download_disabled_reason(keys, selection=True)),
-            ('重试解析', lambda: self.workflow.retry_preview(keys), retry_reason),
-            ('刷新视频信息', lambda: self.workflow.refresh_preview(keys), info_reason),
-            ('重试封面', lambda: self.workflow.retry_cover(keys), cover_reason),
-            ('取消解析', lambda: self.workflow.cancel_preview(keys), pending),
-            ('移除所选', lambda: self.workflow.remove(keys), self.removable(keys)),
+            (tr('重试解析'), lambda: self.workflow.retry_preview(keys), retry_reason),
+            (tr('刷新视频信息'), lambda: self.workflow.refresh_preview(keys), info_reason),
+            (tr('重试封面'), lambda: self.workflow.retry_cover(keys), cover_reason),
+            (tr('取消解析'), lambda: self.workflow.cancel_preview(keys), pending),
+            (tr('移除所选'), lambda: self.workflow.remove(keys), self.removable(keys)),
         ]
 

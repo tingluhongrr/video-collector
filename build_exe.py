@@ -72,6 +72,8 @@ def main():
     executable = destination / name / f'{name}.exe'
     if not audit_dpi_manifest(executable)['ok']:
         raise SystemExit('生成的 EXE 缺少有效的 Windows DPI 清单。')
+    from build_installer import prepare_licenses
+    prepare_licenses(executable, executable.parent)
     print(executable)
 
 

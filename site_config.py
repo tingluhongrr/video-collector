@@ -2,6 +2,7 @@
 import copy
 import json
 import uuid
+from localization import PREFERENCES
 from datetime import datetime, timezone
 from pathlib import Path
 from persistence import atomic_json
@@ -87,7 +88,7 @@ def youtube_refresh_config(profile):
 def default_config():
     sites = {name: {'cookies': '', 'proxy': ''} for name in SITES}
     sites['youtube'].update(youtube_refresh_config({}))
-    return {'sites': sites, 'update_proxy': '',
+    return {'sites': sites, 'update_proxy': '', 'ui_language': 'default',
             'theme': 'light', 'appearance': DEFAULT_APPEARANCE.copy(), 'window': DEFAULT_WINDOW.copy(),
             'layout': DEFAULT_LAYOUT.copy(),
             'completion_notifications': True,
@@ -129,6 +130,8 @@ def load_config(path):
             if name == 'youtube':
                 config['sites'][name].update(youtube_refresh_config(profile))
     config['update_proxy'] = str(saved.get('update_proxy') or '')
+    if saved.get('ui_language') in PREFERENCES:
+        config['ui_language'] = saved['ui_language']
     if saved.get('theme') in THEMES:
         config['theme'] = saved['theme']
     config['appearance'] = appearance_preferences(saved.get('appearance'))
