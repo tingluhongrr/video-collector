@@ -158,7 +158,12 @@ class AutoInputTests(unittest.TestCase):
         error.assert_not_called()
 
     def test_manual_submit_and_txt_import_do_not_repeat_when_modified_timer_fires(self):
-        self.insert(URL)
+        # Deliver Modified synchronously, then click before Tk processes the
+        # debounce timer. A full update() can already run it on a busy desktop.
+        self.app.links.insert('end', URL)
+        self.app.links.event_generate('<<Modified>>', when='now')
+        self.assertIsNotNone(self.app._auto_parse_after)
+        self.jobs.assert_not_called()
         self.app.start_preview()
         self.assertEqual(self.jobs.call_count, 1)
         self.pump()
